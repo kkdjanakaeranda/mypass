@@ -1,0 +1,20 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Vault data, backups, and temporary files (never commit user secrets)
+*.dat
+*.vault
+*.tmp
+*.bak
+*.key
+
+# Environment & secrets
+.env
+.env.*
+
+# IDE / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
