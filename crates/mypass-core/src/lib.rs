@@ -3,8 +3,13 @@
 //! This crate is 100% UI-agnostic and enforces strict memory-safety and
 //! zero-panic guarantees across all production code paths.
 
+pub mod crypto;
 pub mod error;
 pub mod model;
 
+pub use crypto::{
+    estimate_strength, generate_password, open_vault, seal_vault, seal_vault_with_key, KdfParams,
+    MasterKey, PasswordGeneratorConfig, PasswordStrength, VaultHeader,
+};
 pub use error::{VaultError, VaultResult};
 pub use model::{Category, EntryId, SecretString, Vault, VaultEntry};
