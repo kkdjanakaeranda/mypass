@@ -12,8 +12,9 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Length, Subscription, Task, Theme};
 use mypass_core::{
-    estimate_strength, generate_password, AtomicFileStorage, Category, EntryId, EntryUpdate,
-    KdfParams, PasswordGeneratorConfig, SecretString, VaultEntry, VaultSession, VaultStorage,
+    audit_vault, current_totp, estimate_strength, generate_password, AtomicFileStorage, Category,
+    EntryId, EntryUpdate, KdfParams, PasswordGeneratorConfig, SecretString, VaultEntry,
+    VaultSession, VaultStorage,
 };
 use rfd::FileDialog;
 use zeroize::Zeroize;
@@ -69,6 +70,7 @@ enum RightPanel {
     ViewEntry,
     EditForm(EntryForm),
     Generator(GeneratorState),
+    HealthAudit,
     ChangeMasterPassword(ChangePasswordForm),
 }
 
@@ -80,6 +82,7 @@ struct EntryForm {
     password: String,
     url: String,
     notes: String,
+    totp_secret: String,
     category: Category,
     show_password: bool,
 }
@@ -131,6 +134,7 @@ pub enum Message {
     FormPasswordChanged(String),
     FormUrlChanged(String),
     FormNotesChanged(String),
+    FormTotpChanged(String),
     FormCategoryChanged(Category),
     FormToggleShowPassword(bool),
     FormGeneratePassword,
@@ -155,7 +159,8 @@ pub enum Message {
     GenAmbiguousToggled(bool),
     GeneratePasswordNow,
 
-    // Master password rotation
+    // Security Audit & Master password rotation
+    OpenHealthAudit,
     OpenChangePassword,
     CurrentMasterChanged(String),
     NewMasterChanged(String),
@@ -361,6 +366,9 @@ impl MyPassApp {
                         password: entry.password().expose().to_owned(),
                         url: entry.url().unwrap_or_default().to_owned(),
                         notes: entry.notes().map_or_default(|n| n.expose().to_owned()),
+                        totp_secret: entry
+                            .totp_secret()
+                            .map_or_default(|t| t.expose().to_owned()),
                         category: entry.category(),
                         show_password: false,
                     });
@@ -390,6 +398,11 @@ impl MyPassApp {
             Message::FormNotesChanged(v) => {
                 if let RightPanel::EditForm(form) = &mut unlocked.panel {
                     form.notes = v;
+                }
+            }
+            Message::FormTotpChanged(v) => {
+                if let RightPanel::EditForm(form) = &mut unlocked.panel {
+                    form.totp_secret = v;
                 }
             }
             Message::FormCategoryChanged(cat) => {
@@ -459,6 +472,9 @@ impl MyPassApp {
                     }
                 }
             }
+            Message::OpenHealthAudit => {
+                unlocked.panel = RightPanel::HealthAudit;
+            }
             Message::OpenChangePassword => {
                 unlocked.panel = RightPanel::ChangeMasterPassword(ChangePasswordForm::default());
             }
@@ -492,6 +508,8 @@ impl MyPassApp {
 
         let url = (!form.url.trim().is_empty()).then(|| form.url.trim().to_owned());
         let notes = (!form.notes.trim().is_empty()).then(|| SecretString::new(form.notes.clone()));
+        let totp_secret = (!form.totp_secret.trim().is_empty())
+            .then(|| SecretString::new(form.totp_secret.trim().to_owned()));
         let password = SecretString::new(form.password.clone());
 
         let res = match form.editing_id {
@@ -505,6 +523,7 @@ impl MyPassApp {
                         password,
                         url,
                         notes,
+                        totp_secret,
                         category: form.category,
                     },
                 )
@@ -517,7 +536,10 @@ impl MyPassApp {
                 notes,
                 form.category,
             )
-            .and_then(|entry| unlocked.session.add_entry(entry)),
+            .and_then(|mut entry| {
+                entry.set_totp_secret(totp_secret);
+                unlocked.session.add_entry(entry)
+            }),
         };
 
         match res {
@@ -854,6 +876,11 @@ impl MyPassApp {
                 .on_press(Message::OpenGenerator)
                 .padding([7, 12])
                 .width(Length::Fill),
+            button(text("Security Audit"))
+                .style(theme::secondary_button)
+                .on_press(Message::OpenHealthAudit)
+                .padding([7, 12])
+                .width(Length::Fill),
             horizontal_rule(1),
             button(text("All Items"))
                 .style(theme::nav_button(unlocked.filter == SidebarFilter::All))
@@ -994,6 +1021,7 @@ fn view_right_panel(unlocked: &UnlockedState) -> Element<'_, Message> {
         RightPanel::ViewEntry => view_selected_entry(unlocked),
         RightPanel::EditForm(form) => view_entry_form(form),
         RightPanel::Generator(gen_state) => view_generator(gen_state),
+        RightPanel::HealthAudit => view_health_audit(unlocked),
         RightPanel::ChangeMasterPassword(form) => view_change_password(form),
     };
 
@@ -1021,6 +1049,10 @@ fn view_selected_entry(unlocked: &UnlockedState) -> Element<'_, Message> {
         view_entry_credentials(entry, unlocked.show_detail_password),
     ]
     .spacing(14);
+
+    if let Some(totp_row) = view_totp_section(entry) {
+        card_col = card_col.push(totp_row);
+    }
 
     if let Some(url) = entry.url() {
         card_col = card_col.push(
@@ -1199,6 +1231,9 @@ fn view_entry_form(form: &EntryForm) -> Element<'_, Message> {
         text_input("Notes (optional)", &form.notes)
             .on_input(Message::FormNotesChanged)
             .padding(9),
+        text_input("2FA / TOTP Secret (Base32, optional)", &form.totp_secret)
+            .on_input(Message::FormTotpChanged)
+            .padding(9),
         pick_list(
             Category::all(),
             Some(form.category),
@@ -1328,6 +1363,121 @@ fn view_strength_meter(password: &str) -> Element<'_, Message> {
     ]
     .spacing(4)
     .into()
+}
+
+fn view_totp_section(entry: &VaultEntry) -> Option<Element<'_, Message>> {
+    let secret = entry.totp_secret()?;
+    match current_totp(secret.expose()) {
+        Ok(totp) => {
+            #[allow(clippy::cast_precision_loss)]
+            let rem = totp.remaining_seconds as f32;
+            Some(
+                column![
+                    row![
+                        column![
+                            text("2FA / TOTP Code").size(11),
+                            text(totp.code.clone()).size(20),
+                        ]
+                        .spacing(2),
+                        Space::with_width(Length::Fill),
+                        text(format!("{}s", totp.remaining_seconds)).size(12),
+                        button(text("Copy 2FA"))
+                            .style(theme::secondary_button)
+                            .on_press(Message::CopyText {
+                                label: "2FA Code",
+                                value: totp.code,
+                                is_secret: true,
+                            })
+                            .padding([6, 12]),
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
+                    progress_bar(0.0..=30.0, rem).height(4),
+                ]
+                .spacing(6)
+                .into(),
+            )
+        }
+        Err(_) => Some(text("Invalid Base32 TOTP secret.").size(13).into()),
+    }
+}
+
+fn view_health_audit(unlocked: &UnlockedState) -> Element<'_, Message> {
+    let report = audit_vault(unlocked.session.vault());
+    let score_f32 = f32::from(report.health_score);
+
+    let mut audit_col = column![
+        text("Security & Password Health Audit").size(22),
+        row![
+            text(format!("Overall Score: {} / 100", report.health_score)).size(16),
+            Space::with_width(Length::Fill),
+            text(format!("{} entries checked", report.total_entries)).size(13),
+        ],
+        progress_bar(0.0..=100.0, score_f32).height(8),
+        horizontal_rule(1),
+        text(format!(
+            "Weak / Fair Passwords ({})",
+            report.weak_entries.len()
+        ))
+        .size(16),
+    ]
+    .spacing(10);
+
+    if report.weak_entries.is_empty() {
+        audit_col = audit_col.push(text("No weak passwords found.").size(13));
+    } else {
+        for id in &report.weak_entries {
+            if let Some(entry) = unlocked.session.vault().get_entry(*id) {
+                audit_col = audit_col.push(
+                    button(text(format!("{} ({})", entry.title(), entry.username())).size(13))
+                        .style(theme::secondary_button)
+                        .on_press(Message::SelectEntry(*id))
+                        .padding([6, 12]),
+                );
+            }
+        }
+    }
+
+    audit_col = audit_col.push(horizontal_rule(1)).push(
+        text(format!(
+            "Reused Password Groups ({})",
+            report.reused_groups.len()
+        ))
+        .size(16),
+    );
+
+    if report.reused_groups.is_empty() {
+        audit_col = audit_col.push(text("No reused passwords found.").size(13));
+    } else {
+        for (idx, group) in report.reused_groups.iter().enumerate() {
+            let titles: Vec<&str> = group
+                .iter()
+                .filter_map(|id| {
+                    unlocked
+                        .session
+                        .vault()
+                        .get_entry(*id)
+                        .map(VaultEntry::title)
+                })
+                .collect();
+            let first_id = group.first().copied();
+            let label = format!("Group {}: {}", idx + 1, titles.join(", "));
+            if let Some(id) = first_id {
+                audit_col = audit_col.push(
+                    button(text(label).size(13))
+                        .style(theme::secondary_button)
+                        .on_press(Message::SelectEntry(id))
+                        .padding([6, 12]),
+                );
+            }
+        }
+    }
+
+    container(scrollable(audit_col))
+        .style(theme::card_style)
+        .padding(22)
+        .width(Length::Fill)
+        .into()
 }
 
 fn clear_clipboard_if_matches(secret: &SecretString) {

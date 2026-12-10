@@ -128,6 +128,8 @@ pub struct VaultEntry {
     password: SecretString,
     url: Option<String>,
     notes: Option<SecretString>,
+    #[serde(default)]
+    totp_secret: Option<SecretString>,
     #[zeroize(skip)]
     category: Category,
     #[zeroize(skip)]
@@ -148,6 +150,10 @@ impl fmt::Debug for VaultEntry {
             .field("password", &"[REDACTED]")
             .field("url", &self.url)
             .field("notes", &self.notes.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "totp_secret",
+                &self.totp_secret.as_ref().map(|_| "[REDACTED]"),
+            )
             .field("category", &self.category)
             .field("favorite", &self.favorite)
             .field("created_at", &self.created_at)
@@ -184,6 +190,7 @@ impl VaultEntry {
             password,
             url: normalize_optional(url),
             notes: notes.filter(|n| !n.is_empty()),
+            totp_secret: None,
             category,
             favorite: false,
             created_at: now,
@@ -225,6 +232,18 @@ impl VaultEntry {
     #[must_use]
     pub const fn notes(&self) -> Option<&SecretString> {
         self.notes.as_ref()
+    }
+
+    /// Returns the optional Base32 TOTP 2FA secret.
+    #[must_use]
+    pub const fn totp_secret(&self) -> Option<&SecretString> {
+        self.totp_secret.as_ref()
+    }
+
+    /// Sets or clears the optional Base32 TOTP 2FA secret.
+    pub fn set_totp_secret(&mut self, secret: Option<SecretString>) {
+        self.totp_secret = secret.filter(|s| !s.is_empty());
+        self.updated_at = current_unix_timestamp();
     }
 
     /// Returns the entry category.

@@ -26,6 +26,8 @@ pub struct EntryUpdate {
     pub url: Option<String>,
     /// Updated optional secret notes.
     pub notes: Option<SecretString>,
+    /// Updated optional Base32 TOTP secret.
+    pub totp_secret: Option<SecretString>,
     /// Updated category.
     pub category: Category,
 }
@@ -153,6 +155,7 @@ impl<S: VaultStorage> VaultSession<S> {
             update.notes,
             update.category,
         )?;
+        entry.set_totp_secret(update.totp_secret);
         self.persist()
     }
 
@@ -270,6 +273,7 @@ mod tests {
                 password: SecretString::new("new_mail_secret"),
                 url: None,
                 notes: None,
+                totp_secret: None,
                 category: Category::Work,
             },
         )?;
