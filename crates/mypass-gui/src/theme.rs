@@ -1,15 +1,17 @@
 //! Custom visual styling and semantic color palette for `MyPass`.
 
-use iced::widget::{button, container};
+use iced::widget::{button, container, progress_bar, scrollable, text_input};
 use iced::{Border, Color, Shadow, Theme};
 use mypass_core::PasswordStrength;
 
 /// Semantic palette derived from the active [`Theme`].
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
+    pub app_bg: Color,
     pub sidebar_bg: Color,
     pub list_bg: Color,
     pub card_bg: Color,
+    pub field_bg: Color,
     pub card_border: Color,
     pub accent: Color,
     pub accent_hover: Color,
@@ -18,6 +20,7 @@ pub struct Palette {
     pub selected_bg: Color,
     pub hover_bg: Color,
     pub text: Color,
+    pub muted_text: Color,
 }
 
 impl Palette {
@@ -26,23 +29,28 @@ impl Palette {
     pub fn from_theme(theme: &Theme) -> Self {
         if matches!(theme, Theme::Dark) {
             Self {
-                sidebar_bg: Color::from_rgb8(18, 22, 30),
-                list_bg: Color::from_rgb8(24, 29, 40),
-                card_bg: Color::from_rgb8(31, 37, 51),
-                card_border: Color::from_rgb8(49, 58, 79),
+                app_bg: Color::from_rgb8(13, 17, 23),
+                sidebar_bg: Color::from_rgb8(17, 22, 31),
+                list_bg: Color::from_rgb8(22, 27, 38),
+                card_bg: Color::from_rgb8(28, 35, 49),
+                field_bg: Color::from_rgb8(20, 25, 36),
+                card_border: Color::from_rgb8(48, 58, 78),
                 accent: Color::from_rgb8(59, 130, 246),
                 accent_hover: Color::from_rgb8(37, 99, 235),
                 danger: Color::from_rgb8(220, 38, 38),
                 danger_hover: Color::from_rgb8(185, 28, 28),
-                selected_bg: Color::from_rgb8(37, 52, 82),
-                hover_bg: Color::from_rgb8(36, 43, 60),
+                selected_bg: Color::from_rgb8(34, 51, 84),
+                hover_bg: Color::from_rgb8(36, 44, 62),
                 text: Color::from_rgb8(241, 245, 249),
+                muted_text: Color::from_rgb8(148, 163, 184),
             }
         } else {
             Self {
-                sidebar_bg: Color::from_rgb8(241, 245, 249),
-                list_bg: Color::from_rgb8(248, 250, 252),
+                app_bg: Color::from_rgb8(241, 245, 249),
+                sidebar_bg: Color::from_rgb8(248, 250, 252),
+                list_bg: Color::from_rgb8(241, 245, 249),
                 card_bg: Color::WHITE,
+                field_bg: Color::from_rgb8(248, 250, 252),
                 card_border: Color::from_rgb8(226, 232, 240),
                 accent: Color::from_rgb8(37, 99, 235),
                 accent_hover: Color::from_rgb8(29, 78, 216),
@@ -51,8 +59,20 @@ impl Palette {
                 selected_bg: Color::from_rgb8(219, 234, 254),
                 hover_bg: Color::from_rgb8(226, 232, 240),
                 text: Color::from_rgb8(15, 23, 42),
+                muted_text: Color::from_rgb8(100, 116, 139),
             }
         }
+    }
+}
+
+/// Root canvas background style.
+#[must_use]
+pub fn app_bg_style(theme: &Theme) -> container::Style {
+    let p = Palette::from_theme(theme);
+    container::Style {
+        background: Some(p.app_bg.into()),
+        text_color: Some(p.text),
+        ..Default::default()
     }
 }
 
@@ -95,18 +115,48 @@ pub fn card_style(theme: &Theme) -> container::Style {
         border: Border {
             color: p.card_border,
             width: 1.0,
-            radius: 12.0.into(),
+            radius: 14.0.into(),
         },
         shadow: Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.16),
-            offset: iced::Vector::new(0.0, 2.0),
-            blur_radius: 8.0,
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.22),
+            offset: iced::Vector::new(0.0, 4.0),
+            blur_radius: 14.0,
         },
         ..Default::default()
     }
 }
 
-/// Colored circular-ish initial badge for an entry title.
+/// Subtle inset container for individual credential field rows.
+#[must_use]
+pub fn field_row_style(theme: &Theme) -> container::Style {
+    let p = Palette::from_theme(theme);
+    container::Style {
+        background: Some(p.field_bg.into()),
+        border: Border {
+            color: p.card_border,
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
+/// Small rounded category pill badge.
+#[must_use]
+pub fn pill_badge_style(theme: &Theme) -> container::Style {
+    let p = Palette::from_theme(theme);
+    container::Style {
+        background: Some(p.hover_bg.into()),
+        text_color: Some(p.muted_text),
+        border: Border {
+            radius: 6.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// Colored rounded initial badge for an entry title.
 #[must_use]
 pub fn avatar_badge_style(title: &str) -> container::Style {
     const COLORS: [Color; 6] = [
@@ -135,6 +185,33 @@ pub fn avatar_badge_style(title: &str) -> container::Style {
     }
 }
 
+/// Sleek rounded text input style with focus highlight.
+#[must_use]
+pub fn styled_input(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let p = Palette::from_theme(theme);
+    let border_color = match status {
+        text_input::Status::Focused => p.accent,
+        text_input::Status::Hovered => p.muted_text,
+        _ => p.card_border,
+    };
+    text_input::Style {
+        background: p.field_bg.into(),
+        border: Border {
+            color: border_color,
+            width: if matches!(status, text_input::Status::Focused) {
+                1.5
+            } else {
+                1.0
+            },
+            radius: 9.0.into(),
+        },
+        icon: p.muted_text,
+        placeholder: p.muted_text,
+        value: p.text,
+        selection: p.selected_bg,
+    }
+}
+
 /// Primary accent button style.
 #[must_use]
 pub fn primary_button(theme: &Theme, status: button::Status) -> button::Style {
@@ -147,7 +224,7 @@ pub fn primary_button(theme: &Theme, status: button::Status) -> button::Style {
         background: Some(bg.into()),
         text_color: Color::WHITE,
         border: Border {
-            radius: 8.0.into(),
+            radius: 9.0.into(),
             ..Default::default()
         },
         ..Default::default()
@@ -166,7 +243,7 @@ pub fn danger_button(theme: &Theme, status: button::Status) -> button::Style {
         background: Some(bg.into()),
         text_color: Color::WHITE,
         border: Border {
-            radius: 8.0.into(),
+            radius: 9.0.into(),
             ..Default::default()
         },
         ..Default::default()
@@ -179,7 +256,7 @@ pub fn secondary_button(theme: &Theme, status: button::Status) -> button::Style 
     let p = Palette::from_theme(theme);
     let bg = match status {
         button::Status::Hovered | button::Status::Pressed => p.hover_bg,
-        _ => p.card_bg,
+        _ => p.field_bg,
     };
     button::Style {
         background: Some(bg.into()),
@@ -187,7 +264,7 @@ pub fn secondary_button(theme: &Theme, status: button::Status) -> button::Style 
         border: Border {
             color: p.card_border,
             width: 1.0,
-            radius: 8.0.into(),
+            radius: 9.0.into(),
         },
         ..Default::default()
     }
@@ -232,11 +309,53 @@ pub fn entry_item_button(selected: bool) -> impl Fn(&Theme, button::Status) -> b
             text_color: p.text,
             border: Border {
                 color: if selected { p.accent } else { p.card_border },
-                width: 1.0,
+                width: if selected { 1.5 } else { 1.0 },
                 radius: 10.0.into(),
             },
             ..Default::default()
         }
+    }
+}
+
+/// Colored progress bar style.
+pub fn colored_bar(bar_color: Color) -> impl Fn(&Theme) -> progress_bar::Style {
+    move |theme| {
+        let p = Palette::from_theme(theme);
+        progress_bar::Style {
+            background: p.hover_bg.into(),
+            bar: bar_color.into(),
+            border: Border {
+                radius: 4.0.into(),
+                ..Default::default()
+            },
+        }
+    }
+}
+
+/// Thin modern scrollbar style.
+#[must_use]
+pub fn thin_scrollable(theme: &Theme, status: scrollable::Status) -> scrollable::Style {
+    let p = Palette::from_theme(theme);
+    let scroller_color = match status {
+        scrollable::Status::Hovered { .. } | scrollable::Status::Dragged { .. } => p.muted_text,
+        scrollable::Status::Active => p.card_border,
+    };
+    let rail = scrollable::Rail {
+        background: None,
+        border: Border::default(),
+        scroller: scrollable::Scroller {
+            color: scroller_color,
+            border: Border {
+                radius: 4.0.into(),
+                ..Default::default()
+            },
+        },
+    };
+    scrollable::Style {
+        container: container::Style::default(),
+        vertical_rail: rail,
+        horizontal_rail: rail,
+        gap: None,
     }
 }
 

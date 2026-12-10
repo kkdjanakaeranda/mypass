@@ -728,7 +728,11 @@ impl MyPassApp {
             Space::with_height(0).into()
         };
 
-        column![body, status_bar].height(Length::Fill).into()
+        container(column![body, status_bar].height(Length::Fill))
+            .style(theme::app_bg_style)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
     }
 
     fn view_locked<'a>(&'a self, locked: &'a LockedState) -> Element<'a, Message> {
@@ -753,10 +757,11 @@ impl MyPassApp {
             .align_y(Alignment::Center),
             horizontal_rule(1),
             text_input("Master password", &locked.master_password)
+                .style(theme::styled_input)
                 .secure(!locked.show_password)
                 .on_input(Message::MasterPasswordChanged)
                 .on_submit(Message::SubmitAuth)
-                .padding(10),
+                .padding(11),
         ]
         .spacing(12)
         .max_width(440);
@@ -765,10 +770,11 @@ impl MyPassApp {
             card_col = card_col
                 .push(
                     text_input("Confirm master password", &locked.confirm_password)
+                        .style(theme::styled_input)
                         .secure(!locked.show_password)
                         .on_input(Message::ConfirmPasswordChanged)
                         .on_submit(Message::SubmitAuth)
-                        .padding(10),
+                        .padding(11),
                 )
                 .push(view_strength_meter(&locked.master_password));
         }
@@ -816,17 +822,8 @@ impl MyPassApp {
                 .spacing(8),
             );
 
-        if self.config.recent_vaults.len() > 1 {
-            let mut recent_col = column![text("Recent vaults").size(12)].spacing(6);
-            for path in &self.config.recent_vaults {
-                recent_col = recent_col.push(
-                    button(text(file_label(path)).size(12))
-                        .style(theme::secondary_button)
-                        .on_press(Message::SwitchRecentVault(path.clone()))
-                        .padding([5, 10]),
-                );
-            }
-            card_col = card_col.push(recent_col);
+        if let Some(recent) = self.view_recent_vaults() {
+            card_col = card_col.push(recent);
         }
 
         let card = container(card_col).style(theme::card_style).padding(24);
@@ -838,6 +835,22 @@ impl MyPassApp {
             .center_y(Length::Fill)
             .padding(24)
             .into()
+    }
+
+    fn view_recent_vaults(&self) -> Option<Element<'_, Message>> {
+        if self.config.recent_vaults.len() <= 1 {
+            return None;
+        }
+        let mut recent_col = column![text("Recent vaults").size(12)].spacing(6);
+        for path in &self.config.recent_vaults {
+            recent_col = recent_col.push(
+                button(text(file_label(path)).size(12))
+                    .style(theme::secondary_button)
+                    .on_press(Message::SwitchRecentVault(path.clone()))
+                    .padding([5, 10]),
+            );
+        }
+        Some(recent_col.into())
     }
 
     fn view_unlocked<'a>(&'a self, unlocked: &'a UnlockedState) -> Element<'a, Message> {
@@ -984,8 +997,13 @@ fn view_entry_list(unlocked: &UnlockedState) -> Element<'_, Message> {
             let item_row = row![
                 container(text(initial).size(14))
                     .style(|_| theme::avatar_badge_style(entry.title()))
-                    .padding([6, 10]),
-                column![text(title_text).size(14), text(entry.username()).size(12)].spacing(2),
+                    .padding([7, 11]),
+                column![text(title_text).size(14), text(entry.username()).size(12),]
+                    .spacing(2)
+                    .width(Length::Fill),
+                container(text(entry.category().to_string()).size(10))
+                    .style(theme::pill_badge_style)
+                    .padding([3, 7]),
             ]
             .spacing(10)
             .align_y(Alignment::Center);
@@ -1002,15 +1020,18 @@ fn view_entry_list(unlocked: &UnlockedState) -> Element<'_, Message> {
 
     let pane = column![
         text_input("Search title, username, URL...", &unlocked.search_query)
+            .style(theme::styled_input)
             .on_input(Message::SearchChanged)
-            .padding(9),
-        scrollable(list_col).height(Length::Fill),
+            .padding(10),
+        scrollable(list_col)
+            .style(theme::thin_scrollable)
+            .height(Length::Fill),
     ]
     .spacing(12);
 
     container(pane)
         .style(theme::list_pane_style)
-        .width(290)
+        .width(305)
         .height(Length::Fill)
         .padding(14)
         .into()
@@ -1056,21 +1077,29 @@ fn view_selected_entry(unlocked: &UnlockedState) -> Element<'_, Message> {
 
     if let Some(url) = entry.url() {
         card_col = card_col.push(
-            row![
-                column![text("Website").size(11), text(url).size(14)].spacing(2),
-                Space::with_width(Length::Fill),
-                button(text("Open URL"))
-                    .style(theme::secondary_button)
-                    .on_press(Message::OpenUrl(url.to_owned()))
-                    .padding([6, 12]),
-            ]
-            .align_y(Alignment::Center),
+            container(
+                row![
+                    column![text("Website").size(11), text(url).size(14)].spacing(2),
+                    Space::with_width(Length::Fill),
+                    button(text("Open URL"))
+                        .style(theme::secondary_button)
+                        .on_press(Message::OpenUrl(url.to_owned()))
+                        .padding([6, 12]),
+                ]
+                .align_y(Alignment::Center),
+            )
+            .style(theme::field_row_style)
+            .padding(12),
         );
     }
 
     if let Some(notes) = entry.notes() {
-        card_col = card_col
-            .push(column![text("Notes").size(11), text(notes.expose()).size(14)].spacing(2));
+        card_col = card_col.push(
+            container(column![text("Notes").size(11), text(notes.expose()).size(14)].spacing(4))
+                .style(theme::field_row_style)
+                .padding(12)
+                .width(Length::Fill),
+        );
     }
 
     card_col = card_col
@@ -1132,39 +1161,47 @@ fn view_entry_credentials(entry: &VaultEntry, show_password: bool) -> Element<'_
     let show_btn_label = if show_password { "Hide" } else { "Show" };
 
     column![
-        row![
-            column![text("Username").size(11), text(entry.username()).size(15)].spacing(2),
-            Space::with_width(Length::Fill),
-            button(text("Copy"))
-                .style(theme::secondary_button)
-                .on_press(Message::CopyText {
-                    label: "Username",
-                    value: entry.username().to_owned(),
-                    is_secret: false,
-                })
-                .padding([6, 12]),
-        ]
-        .align_y(Alignment::Center),
-        row![
-            column![text("Password").size(11), text(pw_display).size(15)].spacing(2),
-            Space::with_width(Length::Fill),
-            button(text(show_btn_label))
-                .style(theme::secondary_button)
-                .on_press(Message::ToggleDetailPassword)
-                .padding([6, 12]),
-            button(text("Copy"))
-                .style(theme::primary_button)
-                .on_press(Message::CopyText {
-                    label: "Password",
-                    value: entry.password().expose().to_owned(),
-                    is_secret: true,
-                })
-                .padding([6, 12]),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
+        container(
+            row![
+                column![text("Username").size(11), text(entry.username()).size(15)].spacing(2),
+                Space::with_width(Length::Fill),
+                button(text("Copy"))
+                    .style(theme::secondary_button)
+                    .on_press(Message::CopyText {
+                        label: "Username",
+                        value: entry.username().to_owned(),
+                        is_secret: false,
+                    })
+                    .padding([6, 12]),
+            ]
+            .align_y(Alignment::Center),
+        )
+        .style(theme::field_row_style)
+        .padding(12),
+        container(
+            row![
+                column![text("Password").size(11), text(pw_display).size(15)].spacing(2),
+                Space::with_width(Length::Fill),
+                button(text(show_btn_label))
+                    .style(theme::secondary_button)
+                    .on_press(Message::ToggleDetailPassword)
+                    .padding([6, 12]),
+                button(text("Copy"))
+                    .style(theme::primary_button)
+                    .on_press(Message::CopyText {
+                        label: "Password",
+                        value: entry.password().expose().to_owned(),
+                        is_secret: true,
+                    })
+                    .padding([6, 12]),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        )
+        .style(theme::field_row_style)
+        .padding(12),
     ]
-    .spacing(14)
+    .spacing(10)
     .into()
 }
 
@@ -1207,33 +1244,39 @@ fn view_entry_form(form: &EntryForm) -> Element<'_, Message> {
     let form_col = column![
         text(heading).size(22),
         text_input("Title (e.g. GitHub)", &form.title)
+            .style(theme::styled_input)
             .on_input(Message::FormTitleChanged)
-            .padding(9),
+            .padding(10),
         text_input("Username or email", &form.username)
+            .style(theme::styled_input)
             .on_input(Message::FormUsernameChanged)
-            .padding(9),
+            .padding(10),
         row![
             text_input("Password", &form.password)
+                .style(theme::styled_input)
                 .secure(!form.show_password)
                 .on_input(Message::FormPasswordChanged)
-                .padding(9),
+                .padding(10),
             button(text("Generate"))
                 .style(theme::secondary_button)
                 .on_press(Message::FormGeneratePassword)
-                .padding([9, 14]),
+                .padding([10, 14]),
         ]
         .spacing(8),
         checkbox("Show password", form.show_password).on_toggle(Message::FormToggleShowPassword),
         view_strength_meter(&form.password),
         text_input("URL (optional)", &form.url)
+            .style(theme::styled_input)
             .on_input(Message::FormUrlChanged)
-            .padding(9),
+            .padding(10),
         text_input("Notes (optional)", &form.notes)
+            .style(theme::styled_input)
             .on_input(Message::FormNotesChanged)
-            .padding(9),
+            .padding(10),
         text_input("2FA / TOTP Secret (Base32, optional)", &form.totp_secret)
+            .style(theme::styled_input)
             .on_input(Message::FormTotpChanged)
-            .padding(9),
+            .padding(10),
         pick_list(
             Category::all(),
             Some(form.category),
@@ -1320,18 +1363,21 @@ fn view_change_password(form: &ChangePasswordForm) -> Element<'_, Message> {
     let col = column![
         text("Change Master Password").size(22),
         text_input("Current master password", &form.current)
+            .style(theme::styled_input)
             .secure(true)
             .on_input(Message::CurrentMasterChanged)
-            .padding(9),
+            .padding(10),
         text_input("New master password", &form.new_password)
+            .style(theme::styled_input)
             .secure(true)
             .on_input(Message::NewMasterChanged)
-            .padding(9),
+            .padding(10),
         view_strength_meter(&form.new_password),
         text_input("Confirm new master password", &form.confirm)
+            .style(theme::styled_input)
             .secure(true)
             .on_input(Message::ConfirmNewMasterChanged)
-            .padding(9),
+            .padding(10),
         row![
             button(text("Update Master Password"))
                 .style(theme::primary_button)
@@ -1359,7 +1405,9 @@ fn view_strength_meter(password: &str) -> Element<'_, Message> {
             Space::with_width(Length::Fill),
             text(strength.to_string()).size(12).color(color),
         ],
-        progress_bar(0.0..=100.0, score).height(6),
+        progress_bar(0.0..=100.0, score)
+            .style(theme::colored_bar(color))
+            .height(6),
     ]
     .spacing(4)
     .into()
@@ -1371,30 +1419,45 @@ fn view_totp_section(entry: &VaultEntry) -> Option<Element<'_, Message>> {
         Ok(totp) => {
             #[allow(clippy::cast_precision_loss)]
             let rem = totp.remaining_seconds as f32;
+            let bar_color = if totp.remaining_seconds <= 5 {
+                iced::Color::from_rgb(0.92, 0.30, 0.30)
+            } else {
+                iced::Color::from_rgb(0.23, 0.51, 0.96)
+            };
+            let formatted_code = match (totp.code.get(..3), totp.code.get(3..)) {
+                (Some(a), Some(b)) => format!("{a} {b}"),
+                _ => totp.code.clone(),
+            };
             Some(
-                column![
-                    row![
-                        column![
-                            text("2FA / TOTP Code").size(11),
-                            text(totp.code.clone()).size(20),
+                container(
+                    column![
+                        row![
+                            column![
+                                text("2FA / TOTP Code").size(11),
+                                text(formatted_code).size(22),
+                            ]
+                            .spacing(2),
+                            Space::with_width(Length::Fill),
+                            text(format!("{}s", totp.remaining_seconds)).size(12),
+                            button(text("Copy 2FA"))
+                                .style(theme::secondary_button)
+                                .on_press(Message::CopyText {
+                                    label: "2FA Code",
+                                    value: totp.code,
+                                    is_secret: true,
+                                })
+                                .padding([6, 12]),
                         ]
-                        .spacing(2),
-                        Space::with_width(Length::Fill),
-                        text(format!("{}s", totp.remaining_seconds)).size(12),
-                        button(text("Copy 2FA"))
-                            .style(theme::secondary_button)
-                            .on_press(Message::CopyText {
-                                label: "2FA Code",
-                                value: totp.code,
-                                is_secret: true,
-                            })
-                            .padding([6, 12]),
+                        .spacing(10)
+                        .align_y(Alignment::Center),
+                        progress_bar(0.0..=30.0, rem)
+                            .style(theme::colored_bar(bar_color))
+                            .height(4),
                     ]
-                    .spacing(10)
-                    .align_y(Alignment::Center),
-                    progress_bar(0.0..=30.0, rem).height(4),
-                ]
-                .spacing(6)
+                    .spacing(8),
+                )
+                .style(theme::field_row_style)
+                .padding(12)
                 .into(),
             )
         }
