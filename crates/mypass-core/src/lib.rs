@@ -6,6 +6,8 @@
 pub mod crypto;
 pub mod error;
 pub mod model;
+pub mod session;
+pub mod storage;
 
 pub use crypto::{
     estimate_strength, generate_password, open_vault, seal_vault, seal_vault_with_key, KdfParams,
@@ -13,3 +15,5 @@ pub use crypto::{
 };
 pub use error::{VaultError, VaultResult};
 pub use model::{Category, EntryId, SecretString, Vault, VaultEntry};
+pub use session::{EntryUpdate, SessionState, VaultSession};
+pub use storage::{AtomicFileStorage, InMemoryStorage, VaultStorage};
