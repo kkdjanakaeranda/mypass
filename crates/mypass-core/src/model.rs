@@ -131,6 +131,9 @@ pub struct VaultEntry {
     #[zeroize(skip)]
     category: Category,
     #[zeroize(skip)]
+    #[serde(default)]
+    favorite: bool,
+    #[zeroize(skip)]
     created_at: u64,
     #[zeroize(skip)]
     updated_at: u64,
@@ -146,6 +149,7 @@ impl fmt::Debug for VaultEntry {
             .field("url", &self.url)
             .field("notes", &self.notes.as_ref().map(|_| "[REDACTED]"))
             .field("category", &self.category)
+            .field("favorite", &self.favorite)
             .field("created_at", &self.created_at)
             .field("updated_at", &self.updated_at)
             .finish()
@@ -181,6 +185,7 @@ impl VaultEntry {
             url: normalize_optional(url),
             notes: notes.filter(|n| !n.is_empty()),
             category,
+            favorite: false,
             created_at: now,
             updated_at: now,
         })
@@ -226,6 +231,18 @@ impl VaultEntry {
     #[must_use]
     pub const fn category(&self) -> Category {
         self.category
+    }
+
+    /// Returns `true` if the entry is marked as a favorite.
+    #[must_use]
+    pub const fn is_favorite(&self) -> bool {
+        self.favorite
+    }
+
+    /// Toggles the favorite flag and refreshes `updated_at`.
+    pub fn toggle_favorite(&mut self) {
+        self.favorite = !self.favorite;
+        self.updated_at = current_unix_timestamp();
     }
 
     /// Returns the creation timestamp (Unix seconds).
@@ -351,7 +368,8 @@ impl Vault {
         Ok(self.entries.swap_remove(pos))
     }
 
-    /// Filters entries by optional category and search query, sorted alphabetically by title.
+    /// Filters entries by optional category and search query, sorting favorites first
+    /// and then alphabetically by title.
     #[must_use]
     pub fn search(&self, query: &str, category: Option<Category>) -> Vec<&VaultEntry> {
         let mut results: Vec<&VaultEntry> = self
@@ -361,7 +379,7 @@ impl Vault {
             .filter(|entry| entry.matches_query(query))
             .collect();
 
-        results.sort_by_key(|a| a.title().to_lowercase());
+        results.sort_by_key(|a| (!a.is_favorite(), a.title().to_lowercase()));
         results
     }
 }

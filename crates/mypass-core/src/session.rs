@@ -166,6 +166,21 @@ impl<S: VaultStorage> VaultSession<S> {
         Ok(removed)
     }
 
+    /// Toggles the favorite status of an entry and atomically persists the vault.
+    ///
+    /// # Errors
+    /// Returns [`VaultError::EntryNotFound`] or storage errors.
+    pub fn toggle_favorite(&mut self, id: EntryId) -> VaultResult<bool> {
+        let entry = self
+            .vault
+            .get_entry_mut(id)
+            .ok_or(VaultError::EntryNotFound)?;
+        entry.toggle_favorite();
+        let is_fav = entry.is_favorite();
+        self.persist()?;
+        Ok(is_fav)
+    }
+
     /// Verifies `current_password` and rotates the vault to `new_password` with a fresh salt.
     ///
     /// # Errors
