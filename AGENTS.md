@@ -92,6 +92,6 @@ All commits MUST follow [Conventional Commits](https://www.conventionalcommits.o
 
 ### 6.2 Commit Hygiene Rules
 1. **Atomic Commits**: Each commit must represent one logical, self-contained change. Do not mix unrelated refactors with features.
-2. **Clean Working Tree**: Never commit `target/`, `*.dat`, `*.vault`, `*.tmp`, `*.bak`, `.env`, or any real/test user secrets.
+2. **Clean Working Tree**: Never commit `target/`, `*.mypass`, `*.dat`, `*.vault`, `*.tmp`, `*.bak`, `.env`, or any real/test user secrets.
 3. **Never Bypass Hooks or Checks**: Fix lint/test failures properly instead of suppressing warnings without a documented justification.
 4. **Verify Before Commit**: Always inspect `git status` and `git diff --staged` before running `git commit`.

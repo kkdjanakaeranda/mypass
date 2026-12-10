@@ -3,6 +3,7 @@
 **/*.rs.bk
 
 # Vault data, backups, and temporary files (never commit user secrets)
+*.mypass
 *.dat
 *.vault
 *.tmp

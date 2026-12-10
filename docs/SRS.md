@@ -65,10 +65,12 @@ Every core Rust principle must be cleanly demonstrated in `mypass`:
 
 ## 3. Functional Requirements
 
-### FR-1: Vault Initialization
-- **FR-1.1**: On first launch (when no vault file exists), the user shall be prompted to create a Master Password and confirm it.
-- **FR-1.2**: The system shall validate minimum password length/strength feedback before creation.
-- **FR-1.3**: A unique 32-byte random salt shall be generated via `OsRng`, an empty `Vault` initialized, encrypted, and saved atomically.
+### FR-1: Vault Initialization & Multi-Vault Support
+- **FR-1.1**: Vault files shall use the `.mypass` extension (e.g., `default.mypass`, `work.mypass`).
+- **FR-1.2**: On first launch (when no vault file exists), the system shall default to the OS application data directory (`%APPDATA%\MyPass\default.mypass` on Windows) or allow the user to create/open any `.mypass` file via a native file dialog.
+- **FR-1.3**: A non-secret `config.json` in the OS app config directory may store recent vault paths and UI preferences (never passwords or keys).
+- **FR-1.4**: The user shall be prompted to create a Master Password and confirm it, with minimum length/strength feedback before creation.
+- **FR-1.5**: A unique 32-byte random salt shall be generated via `OsRng`, an empty `Vault` initialized, encrypted, and saved atomically.
 
 ### FR-2: Vault Unlock & Lock
 - **FR-2.1**: On subsequent launches, the user shall unlock the vault using the Master Password.
