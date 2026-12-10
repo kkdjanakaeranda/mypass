@@ -3,7 +3,7 @@
 use iced::widget::{
     button, checkbox, container, pick_list, progress_bar, rule, scrollable, slider, text_input,
 };
-use iced::{Border, Color, Shadow, Theme};
+use iced::{Border, Color, Theme};
 use mypass_core::PasswordStrength;
 
 /// Semantic palette derived from the active [`Theme`].
@@ -136,11 +136,6 @@ pub fn card_style(theme: &Theme) -> container::Style {
             color: p.card_border,
             width: 1.0,
             radius: 16.0.into(),
-        },
-        shadow: Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.25),
-            offset: iced::Vector::new(0.0, 6.0),
-            blur_radius: 18.0,
         },
         ..Default::default()
     }
