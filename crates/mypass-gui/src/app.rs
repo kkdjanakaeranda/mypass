@@ -21,6 +21,7 @@ use rfd::FileDialog;
 use zeroize::Zeroize;
 
 use crate::config::AppConfig;
+use crate::logo;
 use crate::theme;
 
 const AUTO_LOCK_SECONDS: u64 = 300;
@@ -1083,7 +1084,7 @@ impl MyPassApp {
 
         let mut bar = row![
             row![
-                avatar_box("MP", "MyPass", 30, 12),
+                brand_logo(30),
                 text("MyPass").size(17).font(theme::FONT_BOLD),
                 container(text(vault_name).size(11).font(theme::FONT_SEMIBOLD))
                     .style(theme::pill_badge_style)
@@ -1178,7 +1179,7 @@ fn view_locked_header(locked: &LockedState) -> Element<'_, Message> {
 
     column![
         row![
-            avatar_box("MP", "MyPass", 46, 17),
+            brand_logo(48),
             column![
                 row![
                     text(heading).size(22).font(theme::FONT_BOLD),
@@ -1626,7 +1627,7 @@ fn view_selected_entry(unlocked: &UnlockedState) -> Element<'_, Message> {
 fn view_empty_detail() -> Element<'static, Message> {
     let hero = container(
         column![
-            avatar_box("MP", "MyPass", 56, 22),
+            brand_logo(60),
             text("No Entry Selected").size(22).font(theme::FONT_BOLD),
             text("Select an item from the list or create a new encrypted credential.")
                 .size(13)
@@ -2566,6 +2567,10 @@ fn field_label(label: &str) -> Element<'_, Message> {
         .font(theme::FONT_BOLD)
         .style(theme::muted_text_style)
         .into()
+}
+
+fn brand_logo(size: u16) -> Element<'static, Message> {
+    logo::view(size)
 }
 
 fn avatar_box<'a>(
