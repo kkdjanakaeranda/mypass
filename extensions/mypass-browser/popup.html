@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>MyPass</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="assets/icon48.png" alt="MyPass" class="brand-icon" />
+      <div>
+        <div class="brand-title">MyPass</div>
+        <div id="vault-label" class="brand-sub">Local Encrypted Vault</div>
+      </div>
+    </div>
+    <button id="lock-btn" class="ghost-btn hidden" type="button">Lock</button>
+  </header>
+
+  <main id="content" class="main"></main>
+  <div id="status" class="status hidden"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
