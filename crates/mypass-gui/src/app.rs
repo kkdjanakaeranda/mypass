@@ -20,6 +20,7 @@ use mypass_core::{
 use rfd::FileDialog;
 use zeroize::Zeroize;
 
+use crate::browser_bridge::{self, BridgeStatus};
 use crate::config::AppConfig;
 use crate::icons::{self, Icon};
 use crate::logo;
@@ -159,12 +160,28 @@ struct GeneratorState {
     generated: Option<SecretString>,
 }
 
-#[derive(Default)]
 struct ChangePasswordForm {
     current: String,
     new_password: String,
     confirm: String,
     show_passwords: bool,
+    extension_id: String,
+    bridge_status: BridgeStatus,
+}
+
+impl ChangePasswordForm {
+    fn open() -> Self {
+        let bridge_status = browser_bridge::check_status();
+        let extension_id = bridge_status.extension_id.clone().unwrap_or_default();
+        Self {
+            current: String::new(),
+            new_password: String::new(),
+            confirm: String::new(),
+            show_passwords: false,
+            extension_id,
+            bridge_status,
+        }
+    }
 }
 
 struct StatusBanner {
@@ -257,6 +274,9 @@ pub enum Message {
     ConfirmNewMasterChanged(String),
     ToggleShowMasterFormPasswords(bool),
     SubmitChangeMasterPassword,
+    BrowserExtensionIdChanged(String),
+    ConnectBrowserBridge,
+    OpenExtensionFolder,
 
     // Background 1-second tick for auto-lock, toast fade & clipboard auto-clear
     Tick,
@@ -659,7 +679,39 @@ impl MyPassApp {
                 unlocked.panel = MainPanel::HealthAudit;
             }
             Message::OpenChangePassword => {
-                unlocked.panel = MainPanel::ChangeMasterPassword(ChangePasswordForm::default());
+                unlocked.panel = MainPanel::ChangeMasterPassword(ChangePasswordForm::open());
+            }
+            Message::BrowserExtensionIdChanged(v) => {
+                if let MainPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
+                    form.extension_id = v;
+                }
+            }
+            Message::ConnectBrowserBridge => {
+                if let MainPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
+                    match browser_bridge::register_native_host(&form.extension_id) {
+                        Ok(ext_id) => {
+                            form.extension_id = ext_id;
+                            form.bridge_status = browser_bridge::check_status();
+                            self.set_info(
+                                "Chrome / Edge bridge connected! Reload the MyPass extension in your browser.",
+                            );
+                        }
+                        Err(err) => self.set_error(err),
+                    }
+                }
+            }
+            Message::OpenExtensionFolder => {
+                if let MainPanel::ChangeMasterPassword(form) = &unlocked.panel {
+                    if let Some(dir) = &form.bridge_status.extension_dir {
+                        if browser_bridge::open_folder(dir) {
+                            self.set_info("Opened extensions/mypass-browser folder.");
+                        } else {
+                            self.set_error("Could not open extension folder.");
+                        }
+                    } else {
+                        self.set_error("Could not locate extensions/mypass-browser folder.");
+                    }
+                }
             }
             Message::CurrentMasterChanged(v) => {
                 if let MainPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
@@ -1324,7 +1376,7 @@ impl MyPassApp {
             MainPanel::EditForm(form) => view_entry_form(form),
             MainPanel::Generator(gen_state) => view_generator(gen_state),
             MainPanel::HealthAudit => view_health_audit(unlocked),
-            MainPanel::ChangeMasterPassword(form) => view_change_password(form),
+            MainPanel::ChangeMasterPassword(form) => view_settings(form),
         };
 
         container(content)
@@ -2586,11 +2638,8 @@ fn view_generator_options(cfg: &PasswordGeneratorConfig) -> Element<'_, Message>
     .into()
 }
 
-fn view_change_password(form: &ChangePasswordForm) -> Element<'_, Message> {
-    let passwords_match = !form.confirm.is_empty() && form.new_password == form.confirm;
-    let mismatch = !form.confirm.is_empty() && form.new_password != form.confirm;
-
-    let mut col = column![
+fn view_settings(form: &ChangePasswordForm) -> Element<'_, Message> {
+    let settings_stack = column![
         row![
             button(text("< Back to Vault").size(12).font(theme::FONT_SEMIBOLD))
                 .style(theme::ghost_button)
@@ -2598,9 +2647,26 @@ fn view_change_password(form: &ChangePasswordForm) -> Element<'_, Message> {
                 .padding([6, 10]),
             Space::with_width(Length::Fill),
         ],
+        view_browser_integration_card(form),
+        view_master_password_card(form),
+    ]
+    .spacing(16);
+
+    scrollable(settings_stack)
+        .style(theme::thin_scrollable)
+        .height(Length::Fill)
+        .width(Length::Fill)
+        .into()
+}
+
+fn view_master_password_card(form: &ChangePasswordForm) -> Element<'_, Message> {
+    let passwords_match = !form.confirm.is_empty() && form.new_password == form.confirm;
+    let mismatch = !form.confirm.is_empty() && form.new_password != form.confirm;
+
+    let mut col = column![
         column![
             text("Vault Security & Master Password")
-                .size(22)
+                .size(20)
                 .font(theme::FONT_BOLD),
             text("Generates a new Argon2id salt, derives a fresh 256-bit key, and atomically re-encrypts the vault.")
                 .size(12)
@@ -2680,16 +2746,115 @@ fn view_change_password(form: &ChangePasswordForm) -> Element<'_, Message> {
             .spacing(10),
         );
 
-    scrollable(
-        container(col)
-            .style(theme::card_style)
-            .padding(24)
+    container(col)
+        .style(theme::card_style)
+        .padding(24)
+        .width(Length::Fill)
+        .into()
+}
+
+fn view_browser_integration_card(form: &ChangePasswordForm) -> Element<'_, Message> {
+    let connected = form.bridge_status.configured;
+    let status_pill = if connected {
+        container(text("Connected").size(11).font(theme::FONT_SEMIBOLD))
+            .style(theme::colored_pill_style(
+                iced::Color::from_rgb(0.13, 0.77, 0.37),
+                iced::Color::from_rgba(0.13, 0.77, 0.37, 0.14),
+            ))
+            .padding([3, 10])
+    } else {
+        container(text("Not Connected").size(11).font(theme::FONT_SEMIBOLD))
+            .style(theme::warning_pill_style)
+            .padding([3, 10])
+    };
+
+    let ext_path_str = form.bridge_status.extension_dir.as_ref().map_or_else(
+        || "extensions/mypass-browser".to_owned(),
+        |p| p.display().to_string(),
+    );
+
+    let host_note = if form.bridge_status.host_exe.is_some() {
+        "mypass-host.exe detected — ready for 1-click setup."
+    } else {
+        "mypass-host.exe not found yet — build workspace with `cargo build --release --workspace`."
+    };
+
+    let card_col = column![
+        row![
+            column![
+                text("Browser Autofill Integration (Chrome / Edge / Brave)")
+                    .size(18)
+                    .font(theme::FONT_BOLD),
+                text("Auto-popup & autofill on website email, username, and password fields.")
+                    .size(12)
+                    .style(theme::muted_text_style),
+            ]
+            .spacing(3)
             .width(Length::Fill),
-    )
-    .style(theme::thin_scrollable)
-    .height(Length::Fill)
-    .width(Length::Fill)
-    .into()
+            status_pill,
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center),
+        horizontal_rule(1).style(theme::subtle_rule),
+        container(
+            column![
+                field_label("STEP 1 — LOAD UNPACKED EXTENSION (ONE-TIME)"),
+                text("Open chrome://extensions or edge://extensions -> Enable Developer Mode -> Load unpacked -> select this folder:")
+                    .size(12)
+                    .style(theme::muted_text_style),
+                row![
+                    text(ext_path_str.clone())
+                        .size(11)
+                        .font(theme::FONT_MONO)
+                        .width(Length::Fill),
+                    button(text("Copy Path").size(11).font(theme::FONT_SEMIBOLD))
+                        .style(theme::secondary_button)
+                        .on_press(Message::CopyText {
+                            label: "Extension path",
+                            value: ext_path_str,
+                            is_secret: false,
+                        })
+                        .padding([6, 10]),
+                    button(text("Open Folder").size(11).font(theme::FONT_SEMIBOLD))
+                        .style(theme::secondary_button)
+                        .on_press(Message::OpenExtensionFolder)
+                        .padding([6, 10]),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            ]
+            .spacing(6),
+        )
+        .style(theme::field_row_style)
+        .padding(12)
+        .width(Length::Fill),
+        column![
+            field_label("STEP 2 — PASTE EXTENSION ID & CONNECT"),
+            row![
+                text_input("Paste 32-letter Extension ID...", &form.extension_id)
+                    .style(theme::styled_input)
+                    .on_input(Message::BrowserExtensionIdChanged)
+                    .on_submit(Message::ConnectBrowserBridge)
+                    .padding(10),
+                button(text("Connect Browser").size(12).font(theme::FONT_SEMIBOLD))
+                    .style(theme::primary_button)
+                    .on_press(Message::ConnectBrowserBridge)
+                    .padding([10, 16]),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text(host_note).size(11).style(theme::muted_text_style),
+        ]
+        .spacing(6),
+    ]
+    .spacing(12)
+    .max_width(680);
+
+    container(card_col)
+        .style(theme::card_style)
+        .padding(24)
+        .width(Length::Fill)
+        .into()
 }
 
 fn view_strength_meter(password: &str) -> Element<'_, Message> {
