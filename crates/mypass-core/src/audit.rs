@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use crate::crypto::{estimate_strength, PasswordStrength};
-use crate::model::{EntryId, Vault};
+use crate::model::{Category, EntryId, Vault};
 
 /// Summary of password hygiene across all entries in a [`Vault`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,11 +35,16 @@ pub fn audit_vault(vault: &Vault) -> VaultHealthReport {
         };
     }
 
+    let mut audited_credentials = 0_usize;
     let mut weak_entries = Vec::new();
     let mut by_password: HashMap<&str, Vec<EntryId>> = HashMap::new();
 
     for entry in entries {
         let pw = entry.password().expose();
+        if entry.category() == Category::Notes && pw.is_empty() {
+            continue;
+        }
+        audited_credentials += 1;
         if matches!(
             estimate_strength(pw),
             PasswordStrength::Weak | PasswordStrength::Fair
@@ -57,8 +62,12 @@ pub fn audit_vault(vault: &Vault) -> VaultHealthReport {
         .collect();
 
     let reused_count: usize = reused_groups.iter().map(Vec::len).sum();
-    let weak_penalty = (weak_entries.len() * 60) / total_entries;
-    let reuse_penalty = (reused_count * 40) / total_entries;
+    let weak_penalty = (weak_entries.len() * 60)
+        .checked_div(audited_credentials)
+        .unwrap_or(0);
+    let reuse_penalty = (reused_count * 40)
+        .checked_div(audited_credentials)
+        .unwrap_or(0);
     let raw_score = 100_usize
         .saturating_sub(weak_penalty)
         .saturating_sub(reuse_penalty);
@@ -115,6 +124,27 @@ mod tests {
         assert_eq!(report.weak_entries.len(), 2);
         assert_eq!(report.reused_groups.len(), 1);
         assert!(report.health_score < 100);
+        Ok(())
+    }
+
+    #[test]
+    fn audit_ignores_passwordless_secure_notes() -> VaultResult<()> {
+        let mut vault = Vault::new();
+        let note = VaultEntry::new(
+            "Recovery Codes",
+            "",
+            SecretString::new(""),
+            None,
+            Some(SecretString::new("ABCD-1234\nEFGH-5678")),
+            Category::Notes,
+        )?;
+        vault.add_entry(note);
+
+        let report = audit_vault(&vault);
+        assert_eq!(report.total_entries, 1);
+        assert_eq!(report.weak_entries.len(), 0);
+        assert_eq!(report.reused_groups.len(), 0);
+        assert_eq!(report.health_score, 100);
         Ok(())
     }
 }
