@@ -970,84 +970,26 @@ impl MyPassApp {
     }
 
     fn view_locked<'a>(&'a self, locked: &'a LockedState) -> Element<'a, Message> {
-        let mut card_col = column![
-            view_locked_header(locked),
-            horizontal_rule(1).style(theme::subtle_rule),
-            field_label("MASTER PASSWORD"),
-            row![
-                text_input("Enter master password...", &locked.master_password)
-                    .id(master_input_id())
-                    .style(theme::styled_input)
-                    .secure(!locked.show_password)
-                    .on_input(Message::MasterPasswordChanged)
-                    .on_submit(Message::SubmitAuth)
-                    .padding(11),
-                button(
-                    text(if locked.show_password { "Hide" } else { "Show" })
-                        .size(12)
-                        .font(theme::FONT_SEMIBOLD),
-                )
-                .style(theme::secondary_button)
-                .on_press(Message::ToggleShowAuthPassword(!locked.show_password))
-                .padding([11, 14]),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        ]
-        .spacing(10)
-        .max_width(460);
+        let palette = theme::Palette::from_theme(&self.theme());
+        let brand_panel = self.view_auth_brand_panel(locked, &palette);
+        let form_panel = self.view_auth_form_panel(locked);
 
-        if !locked.vault_exists {
-            card_col = card_col
-                .push(field_label("CONFIRM MASTER PASSWORD"))
-                .push(
-                    text_input("Re-enter master password...", &locked.confirm_password)
-                        .style(theme::styled_input)
-                        .secure(!locked.show_password)
-                        .on_input(Message::ConfirmPasswordChanged)
-                        .on_submit(Message::SubmitAuth)
-                        .padding(11),
-                )
-                .push(view_strength_meter(&locked.master_password));
-        }
+        let split_card = container(
+            row![brand_panel, form_panel]
+                .spacing(12)
+                .align_y(Alignment::Center),
+        )
+        .style(theme::elevated_card_style)
+        .padding(14)
+        .max_width(840);
 
-        let action_label = if locked.vault_exists {
-            "Unlock Vault"
-        } else {
-            "Create & Encrypt Vault"
-        };
-
-        card_col = card_col
-            .push(Space::with_height(4))
-            .push(
-                button(
-                    container(text(action_label).size(14).font(theme::FONT_SEMIBOLD))
-                        .width(Length::Fill)
-                        .center_x(Length::Fill),
-                )
-                .style(theme::primary_button)
-                .on_press(Message::SubmitAuth)
-                .width(Length::Fill)
-                .padding([12, 18]),
-            )
-            .push(Space::with_height(2))
-            .push(horizontal_rule(1).style(theme::subtle_rule))
-            .push(self.view_locked_footer());
-
-        if let Some(recent) = self.view_recent_vaults(&locked.vault_path) {
-            card_col = card_col.push(recent);
-        }
-
-        let card = container(card_col)
-            .style(theme::elevated_card_style)
-            .padding(28);
-
-        let security_caption = text("Argon2id  •  XChaCha20-Poly1305  •  100% Offline Local Vault")
-            .size(11)
-            .style(theme::muted_text_style);
+        let caption =
+            text("Zero-knowledge local encryption  •  Auto-lock  •  Clipboard auto-clear")
+                .size(11)
+                .style(theme::muted_text_style);
 
         container(
-            column![card, security_caption]
+            column![split_card, caption]
                 .spacing(16)
                 .align_x(Alignment::Center),
         )
@@ -1059,32 +1001,163 @@ impl MyPassApp {
         .into()
     }
 
-    fn view_locked_footer(&self) -> Element<'_, Message> {
-        row![
-            button(text("Open Vault...").size(12))
-                .style(theme::secondary_button)
-                .on_press(Message::BrowseOpenVault)
-                .padding([7, 12]),
-            button(text("New Vault...").size(12))
-                .style(theme::secondary_button)
-                .on_press(Message::BrowseNewVault)
-                .padding([7, 12]),
-            Space::with_width(Length::Fill),
-            button(
-                text(if self.config.dark_mode {
-                    "Light Theme"
-                } else {
-                    "Dark Theme"
-                })
-                .size(12),
-            )
-            .style(theme::ghost_button)
-            .on_press(Message::ToggleTheme)
-            .padding([7, 12]),
+    fn view_auth_brand_panel<'a>(
+        &'a self,
+        locked: &'a LockedState,
+        palette: &theme::Palette,
+    ) -> Element<'a, Message> {
+        let mut col = column![
+            row![
+                brand_logo(48),
+                column![
+                    text("MyPass").size(24).font(theme::FONT_BOLD),
+                    text("Local-First Password Vault")
+                        .size(12)
+                        .style(theme::muted_text_style),
+                ]
+                .spacing(2),
+            ]
+            .spacing(14)
+            .align_y(Alignment::Center),
+            Space::with_height(10),
+            horizontal_rule(1).style(theme::subtle_rule),
+            Space::with_height(8),
+            view_security_feature(
+                Icon::Shield,
+                "Argon2id Key Derivation",
+                "Memory-hard master key protection",
+                palette,
+            ),
+            view_security_feature(
+                Icon::Key,
+                "XChaCha20-Poly1305 AEAD",
+                "Authenticated encryption with fresh nonces",
+                palette,
+            ),
+            view_security_feature(
+                Icon::Audit,
+                "100% Offline & Zeroized",
+                "Secrets stay local and wipe on lock",
+                palette,
+            ),
         ]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .into()
+        .spacing(12);
+
+        if let Some(recent) = self.view_recent_vaults(&locked.vault_path) {
+            col = col
+                .push(Space::with_height(6))
+                .push(horizontal_rule(1).style(theme::subtle_rule))
+                .push(Space::with_height(4))
+                .push(recent);
+        }
+
+        container(col)
+            .style(theme::auth_brand_panel_style)
+            .width(310)
+            .padding(24)
+            .into()
+    }
+
+    fn view_auth_form_panel<'a>(&'a self, locked: &'a LockedState) -> Element<'a, Message> {
+        let heading = if locked.vault_exists {
+            "Welcome back"
+        } else {
+            "Create your vault"
+        };
+        let subtitle = if locked.vault_exists {
+            "Enter your master password to decrypt and open your vault."
+        } else {
+            "Choose a strong master password to encrypt your new local vault."
+        };
+
+        let mut form_col = column![
+            row![
+                column![
+                    text(heading).size(24).font(theme::FONT_BOLD),
+                    text(subtitle).size(12).style(theme::muted_text_style),
+                ]
+                .spacing(4)
+                .width(Length::Fill),
+                button(
+                    text(if self.config.dark_mode {
+                        "Light"
+                    } else {
+                        "Dark"
+                    })
+                    .size(11)
+                    .font(theme::FONT_SEMIBOLD),
+                )
+                .style(theme::secondary_button)
+                .on_press(Message::ToggleTheme)
+                .padding([6, 12]),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Start),
+            view_active_vault_box(&locked.vault_path),
+            column![
+                field_label("MASTER PASSWORD"),
+                row![
+                    text_input("Enter master password...", &locked.master_password)
+                        .id(master_input_id())
+                        .style(theme::styled_input)
+                        .secure(!locked.show_password)
+                        .on_input(Message::MasterPasswordChanged)
+                        .on_submit(Message::SubmitAuth)
+                        .padding(11),
+                    button(
+                        text(if locked.show_password { "Hide" } else { "Show" })
+                            .size(12)
+                            .font(theme::FONT_SEMIBOLD),
+                    )
+                    .style(theme::secondary_button)
+                    .on_press(Message::ToggleShowAuthPassword(!locked.show_password))
+                    .padding([11, 14]),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            ]
+            .spacing(6),
+        ]
+        .spacing(14)
+        .width(Length::Fill);
+
+        if !locked.vault_exists {
+            form_col = form_col.push(view_confirm_master_section(locked));
+        }
+
+        let action_label = if locked.vault_exists {
+            "Unlock Vault"
+        } else {
+            "Create & Encrypt Vault"
+        };
+        let hint = if locked.vault_exists {
+            "Press Enter to unlock"
+        } else {
+            "Press Enter to create and encrypt your vault"
+        };
+
+        form_col = form_col
+            .push(
+                button(
+                    container(text(action_label).size(14).font(theme::FONT_SEMIBOLD))
+                        .width(Length::Fill)
+                        .center_x(Length::Fill),
+                )
+                .style(theme::primary_button)
+                .on_press(Message::SubmitAuth)
+                .width(Length::Fill)
+                .padding([12, 18]),
+            )
+            .push(
+                container(text(hint).size(11).style(theme::muted_text_style))
+                    .width(Length::Fill)
+                    .center_x(Length::Fill),
+            );
+
+        container(form_col)
+            .padding([20, 24])
+            .width(Length::Fill)
+            .into()
     }
 
     fn view_recent_vaults<'a>(
@@ -1328,48 +1401,100 @@ fn view_search_box<'a>(query: &'a str, palette: &theme::Palette) -> Element<'a, 
         .into()
 }
 
-fn view_locked_header(locked: &LockedState) -> Element<'_, Message> {
-    let heading = if locked.vault_exists {
-        "Unlock Your Vault"
-    } else {
-        "Create New Vault"
-    };
-    let subtitle = if locked.vault_exists {
-        "Enter your master password to decrypt credentials locally."
-    } else {
-        "Choose a strong master password to initialize an encrypted vault."
-    };
-    let vault_name = file_label(&locked.vault_path);
-
-    column![
-        row![
-            brand_logo(48),
-            column![
-                row![
-                    text(heading).size(22).font(theme::FONT_BOLD),
-                    Space::with_width(Length::Fill),
-                    container(text(vault_name).size(11).font(theme::FONT_SEMIBOLD))
-                        .style(theme::pill_badge_style)
-                        .padding([4, 10]),
-                ]
-                .align_y(Alignment::Center),
-                text(subtitle).size(12).style(theme::muted_text_style),
+fn view_active_vault_box(vault_path: &std::path::Path) -> Element<'_, Message> {
+    let vault_name = file_label(vault_path);
+    container(
+        column![
+            row![
+                field_label("ACTIVE VAULT"),
+                Space::with_width(Length::Fill),
+                container(text(vault_name).size(11).font(theme::FONT_SEMIBOLD))
+                    .style(theme::pill_badge_style)
+                    .padding([3, 9]),
             ]
-            .spacing(3)
-            .width(Length::Fill),
-        ]
-        .spacing(14)
-        .align_y(Alignment::Center),
-        container(
-            text(format!("{}", locked.vault_path.display()))
+            .align_y(Alignment::Center),
+            text(format!("{}", vault_path.display()))
                 .size(11)
                 .style(theme::muted_text_style),
-        )
-        .style(theme::field_row_style)
-        .padding([8, 12])
+            row![
+                button(text("Open Vault...").size(11).font(theme::FONT_SEMIBOLD))
+                    .style(theme::secondary_button)
+                    .on_press(Message::BrowseOpenVault)
+                    .padding([6, 11]),
+                button(text("New Vault...").size(11).font(theme::FONT_SEMIBOLD))
+                    .style(theme::secondary_button)
+                    .on_press(Message::BrowseNewVault)
+                    .padding([6, 11]),
+            ]
+            .spacing(8),
+        ]
+        .spacing(7),
+    )
+    .style(theme::field_row_style)
+    .padding(12)
+    .width(Length::Fill)
+    .into()
+}
+
+fn view_confirm_master_section(locked: &LockedState) -> Element<'_, Message> {
+    let mismatch =
+        !locked.confirm_password.is_empty() && locked.master_password != locked.confirm_password;
+    let matched =
+        !locked.confirm_password.is_empty() && locked.master_password == locked.confirm_password;
+
+    let mut col = column![
+        column![
+            field_label("CONFIRM MASTER PASSWORD"),
+            text_input("Re-enter master password...", &locked.confirm_password)
+                .style(theme::styled_input)
+                .secure(!locked.show_password)
+                .on_input(Message::ConfirmPasswordChanged)
+                .on_submit(Message::SubmitAuth)
+                .padding(11),
+        ]
+        .spacing(6),
+        view_strength_meter(&locked.master_password),
+    ]
+    .spacing(8);
+
+    if mismatch {
+        col = col.push(
+            text("Master passwords do not match.")
+                .size(11)
+                .style(theme::danger_text_style),
+        );
+    } else if matched {
+        col = col.push(
+            text("Master passwords match.")
+                .size(11)
+                .style(theme::success_text_style),
+        );
+    }
+    col.into()
+}
+
+fn view_security_feature<'a>(
+    icon: Icon,
+    title: &'a str,
+    subtitle: &'a str,
+    palette: &theme::Palette,
+) -> Element<'a, Message> {
+    row![
+        container(icons::view(icon, 16, palette.accent))
+            .style(theme::pill_badge_style)
+            .width(34)
+            .height(34)
+            .center_x(34)
+            .center_y(34),
+        column![
+            text(title).size(12).font(theme::FONT_BOLD),
+            text(subtitle).size(11).style(theme::muted_text_style),
+        ]
+        .spacing(2)
         .width(Length::Fill),
     ]
-    .spacing(10)
+    .spacing(12)
+    .align_y(Alignment::Center)
     .into()
 }
 

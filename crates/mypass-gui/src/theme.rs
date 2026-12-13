@@ -188,6 +188,22 @@ pub fn elevated_card_style(theme: &Theme) -> container::Style {
     }
 }
 
+/// Soft inset brand panel for the left half of the split opening screen.
+#[must_use]
+pub fn auth_brand_panel_style(theme: &Theme) -> container::Style {
+    let p = Palette::from_theme(theme);
+    container::Style {
+        background: Some(p.field_bg.into()),
+        text_color: Some(p.text),
+        border: Border {
+            color: p.subtle_border,
+            width: 1.0,
+            radius: 14.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
 /// Soft circular halo behind the welcome banner emblem.
 #[must_use]
 pub fn welcome_circle_style(theme: &Theme) -> container::Style {
