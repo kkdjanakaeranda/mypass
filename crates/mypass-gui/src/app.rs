@@ -9,7 +9,7 @@ use arboard::Clipboard;
 use iced::keyboard::{self, key::Named, Key, Modifiers};
 use iced::widget::{
     button, checkbox, column, container, horizontal_rule, pick_list, progress_bar, row, scrollable,
-    slider, text, text_input, vertical_rule, Space,
+    slider, text, text_editor, text_input, vertical_rule, Space,
 };
 use iced::{Alignment, Element, Length, Subscription, Task, Theme};
 use mypass_core::{
@@ -135,9 +135,23 @@ struct EntryForm {
     password: String,
     url: String,
     notes: String,
+    note_editor: text_editor::Content,
     totp_secret: String,
     category: Category,
     show_password: bool,
+}
+
+impl EntryForm {
+    fn for_filter(filter: SidebarFilter) -> Self {
+        let category = match filter {
+            SidebarFilter::Category(cat) => cat,
+            SidebarFilter::All | SidebarFilter::Favorites => Category::Login,
+        };
+        Self {
+            category,
+            ..Self::default()
+        }
+    }
 }
 
 struct GeneratorState {
@@ -209,6 +223,7 @@ pub enum Message {
     FormPasswordChanged(String),
     FormUrlChanged(String),
     FormNotesChanged(String),
+    FormNoteEditorAction(text_editor::Action),
     FormTotpChanged(String),
     FormCategoryChanged(Category),
     FormToggleShowPassword(bool),
@@ -372,7 +387,7 @@ impl MyPassApp {
                 text_input::focus(search_input_id())
             }
             ShortcutAction::NewEntry => {
-                unlocked.panel = MainPanel::EditForm(EntryForm::default());
+                unlocked.panel = MainPanel::EditForm(EntryForm::for_filter(unlocked.filter));
                 unlocked.confirm_delete = false;
                 Task::none()
             }
@@ -510,18 +525,21 @@ impl MyPassApp {
                 Err(err) => self.set_error(err.to_string()),
             },
             Message::StartNewEntry => {
-                unlocked.panel = MainPanel::EditForm(EntryForm::default());
+                unlocked.panel = MainPanel::EditForm(EntryForm::for_filter(unlocked.filter));
                 unlocked.confirm_delete = false;
             }
             Message::StartEditEntry(id) => {
                 if let Some(entry) = unlocked.session.vault().get_entry(id) {
+                    let notes_text = entry.notes().map_or_default(|n| n.expose().to_owned());
+                    let note_editor = text_editor::Content::with_text(&notes_text);
                     unlocked.panel = MainPanel::EditForm(EntryForm {
                         editing_id: Some(id),
                         title: entry.title().to_owned(),
                         username: entry.username().to_owned(),
                         password: entry.password().expose().to_owned(),
                         url: entry.url().unwrap_or_default().to_owned(),
-                        notes: entry.notes().map_or_default(|n| n.expose().to_owned()),
+                        notes: notes_text,
+                        note_editor,
                         totp_secret: entry
                             .totp_secret()
                             .map_or_default(|t| t.expose().to_owned()),
@@ -556,6 +574,11 @@ impl MyPassApp {
                     form.notes = v;
                 }
             }
+            Message::FormNoteEditorAction(action) => {
+                if let MainPanel::EditForm(form) = &mut unlocked.panel {
+                    form.note_editor.perform(action);
+                }
+            }
             Message::FormTotpChanged(v) => {
                 if let MainPanel::EditForm(form) = &mut unlocked.panel {
                     form.totp_secret = v;
@@ -563,6 +586,11 @@ impl MyPassApp {
             }
             Message::FormCategoryChanged(cat) => {
                 if let MainPanel::EditForm(form) = &mut unlocked.panel {
+                    if form.category == Category::Notes && cat != Category::Notes {
+                        form.notes = form.note_editor.text();
+                    } else if form.category != Category::Notes && cat == Category::Notes {
+                        form.note_editor = text_editor::Content::with_text(&form.notes);
+                    }
                     form.category = cat;
                 }
             }
@@ -667,11 +695,26 @@ impl MyPassApp {
             return;
         };
 
-        let url = (!form.url.trim().is_empty()).then(|| form.url.trim().to_owned());
-        let notes = (!form.notes.trim().is_empty()).then(|| SecretString::new(form.notes.clone()));
-        let totp_secret = (!form.totp_secret.trim().is_empty())
+        let is_note = form.category == Category::Notes;
+        let raw_notes = if is_note {
+            form.note_editor.text()
+        } else {
+            form.notes.clone()
+        };
+        let url = (!is_note && !form.url.trim().is_empty()).then(|| form.url.trim().to_owned());
+        let notes = (!raw_notes.trim().is_empty()).then(|| SecretString::new(raw_notes));
+        let totp_secret = (!is_note && !form.totp_secret.trim().is_empty())
             .then(|| SecretString::new(form.totp_secret.trim().to_owned()));
-        let password = SecretString::new(form.password.clone());
+        let username = if is_note {
+            String::new()
+        } else {
+            form.username.clone()
+        };
+        let password = if is_note {
+            SecretString::new(String::new())
+        } else {
+            SecretString::new(form.password.clone())
+        };
 
         let res = match form.editing_id {
             Some(id) => unlocked
@@ -680,7 +723,7 @@ impl MyPassApp {
                     id,
                     EntryUpdate {
                         title: form.title.clone(),
-                        username: form.username.clone(),
+                        username,
                         password,
                         url,
                         notes,
@@ -691,7 +734,7 @@ impl MyPassApp {
                 .map(|()| id),
             None => VaultEntry::new(
                 form.title.clone(),
-                form.username.clone(),
+                username,
                 password,
                 url,
                 notes,
@@ -1112,31 +1155,7 @@ impl MyPassApp {
         let secs = remaining_lock % 60;
         let vault_name = file_label(&unlocked.vault_path);
 
-        let mut search_inner = row![
-            icons::view(Icon::Search, 15, palette.muted_text),
-            text_input("Search my vault", &unlocked.search_query)
-                .id(search_input_id())
-                .style(theme::borderless_input)
-                .on_input(Message::SearchChanged)
-                .padding([6, 4])
-                .width(Length::Fill),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center);
-
-        if !unlocked.search_query.is_empty() {
-            search_inner = search_inner.push(
-                button(text("×").size(14))
-                    .style(theme::ghost_button)
-                    .on_press(Message::ClearSearch)
-                    .padding([2, 6]),
-            );
-        }
-
-        let search_box = container(search_inner)
-            .style(theme::search_box_style)
-            .padding([3, 12])
-            .width(340);
+        let search_box = view_search_box(&unlocked.search_query, palette);
 
         let mut bar = row![search_box, Space::with_width(Length::Fill)]
             .spacing(10)
@@ -1175,10 +1194,20 @@ impl MyPassApp {
                     .padding([5, 10]),
             )
             .push(
-                button(text("+ Add Item").size(12).font(theme::FONT_SEMIBOLD))
-                    .style(theme::primary_button)
-                    .on_press(Message::StartNewEntry)
-                    .padding([8, 14]),
+                button(
+                    text(
+                        if unlocked.filter == SidebarFilter::Category(Category::Notes) {
+                            "+ Add Note"
+                        } else {
+                            "+ Add Item"
+                        },
+                    )
+                    .size(12)
+                    .font(theme::FONT_SEMIBOLD),
+                )
+                .style(theme::primary_button)
+                .on_press(Message::StartNewEntry)
+                .padding([8, 14]),
             )
             .push(
                 button(
@@ -1268,6 +1297,35 @@ impl MyPassApp {
             main_scroll.into()
         }
     }
+}
+
+fn view_search_box<'a>(query: &'a str, palette: &theme::Palette) -> Element<'a, Message> {
+    let mut inner = row![
+        icons::view(Icon::Search, 15, palette.muted_text),
+        text_input("Search my vault", query)
+            .id(search_input_id())
+            .style(theme::borderless_input)
+            .on_input(Message::SearchChanged)
+            .padding([6, 4])
+            .width(Length::Fill),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+
+    if !query.is_empty() {
+        inner = inner.push(
+            button(text("×").size(14))
+                .style(theme::ghost_button)
+                .on_press(Message::ClearSearch)
+                .padding([2, 6]),
+        );
+    }
+
+    container(inner)
+        .style(theme::search_box_style)
+        .padding([3, 12])
+        .width(340)
+        .into()
 }
 
 fn view_locked_header(locked: &LockedState) -> Element<'_, Message> {
@@ -1567,8 +1625,12 @@ fn view_card_grid_panel(unlocked: &UnlockedState, columns_count: usize) -> Eleme
 
     let mut panel_col = column![header, Space::with_height(8)].spacing(10);
 
+    let is_notes_view = unlocked.filter == SidebarFilter::Category(Category::Notes);
     if filtered.is_empty() {
-        panel_col = panel_col.push(view_grid_empty(unlocked.search_query.is_empty()));
+        panel_col = panel_col.push(view_grid_empty(
+            unlocked.search_query.is_empty(),
+            is_notes_view,
+        ));
     } else {
         for chunk in filtered.chunks(columns_count) {
             let mut grid_row = row![].spacing(16).width(Length::Fill);
@@ -1590,39 +1652,59 @@ fn view_card_grid_panel(unlocked: &UnlockedState, columns_count: usize) -> Eleme
         .into()
 }
 
-fn view_grid_empty(search_is_empty: bool) -> Element<'static, Message> {
-    let inner = if search_is_empty {
-        column![
+fn view_grid_empty(search_is_empty: bool, is_notes_view: bool) -> Element<'static, Message> {
+    let inner =
+        if !search_is_empty {
+            column![
+                text("No matching items").size(16).font(theme::FONT_BOLD),
+                text("Try a different search keyword or clear the search filter.")
+                    .size(13)
+                    .style(theme::muted_text_style),
+                Space::with_height(6),
+                button(text("Clear Search").size(13).font(theme::FONT_SEMIBOLD))
+                    .style(theme::secondary_button)
+                    .on_press(Message::ClearSearch)
+                    .padding([8, 16]),
+            ]
+            .spacing(8)
+            .align_x(Alignment::Center)
+        } else if is_notes_view {
+            column![
             brand_logo(48),
-            text("No items in this view yet")
-                .size(16)
-                .font(theme::FONT_BOLD),
-            text("Click below to store your first encrypted credential or note.")
+            text("No secure notes yet").size(16).font(theme::FONT_BOLD),
+            text("Store encrypted recovery codes, license keys, Wi-Fi passwords, or private memos.")
                 .size(13)
                 .style(theme::muted_text_style),
             Space::with_height(6),
-            button(text("+ Add Credential").size(13).font(theme::FONT_SEMIBOLD))
-                .style(theme::primary_button)
-                .on_press(Message::StartNewEntry)
-                .padding([9, 20]),
+            button(
+                text("+ Add Secure Note")
+                    .size(13)
+                    .font(theme::FONT_SEMIBOLD),
+            )
+            .style(theme::primary_button)
+            .on_press(Message::StartNewEntry)
+            .padding([9, 20]),
         ]
-        .spacing(8)
-        .align_x(Alignment::Center)
-    } else {
-        column![
-            text("No matching items").size(16).font(theme::FONT_BOLD),
-            text("Try a different search keyword or clear the search filter.")
-                .size(13)
-                .style(theme::muted_text_style),
-            Space::with_height(6),
-            button(text("Clear Search").size(13).font(theme::FONT_SEMIBOLD))
-                .style(theme::secondary_button)
-                .on_press(Message::ClearSearch)
-                .padding([8, 16]),
-        ]
-        .spacing(8)
-        .align_x(Alignment::Center)
-    };
+            .spacing(8)
+            .align_x(Alignment::Center)
+        } else {
+            column![
+                brand_logo(48),
+                text("No items in this view yet")
+                    .size(16)
+                    .font(theme::FONT_BOLD),
+                text("Click below to store your first encrypted credential or note.")
+                    .size(13)
+                    .style(theme::muted_text_style),
+                Space::with_height(6),
+                button(text("+ Add Credential").size(13).font(theme::FONT_SEMIBOLD))
+                    .style(theme::primary_button)
+                    .on_press(Message::StartNewEntry)
+                    .padding([9, 20]),
+            ]
+            .spacing(8)
+            .align_x(Alignment::Center)
+        };
 
     container(inner)
         .width(Length::Fill)
@@ -1632,6 +1714,10 @@ fn view_grid_empty(search_is_empty: bool) -> Element<'static, Message> {
 }
 
 fn view_entry_card(entry: &VaultEntry, selected: bool) -> Element<'_, Message> {
+    if entry.category() == Category::Notes {
+        return view_note_card(entry, selected);
+    }
+
     let brand_col = theme::brand_color(entry.title(), entry.url());
     let domain_line = entry
         .url()
@@ -1687,17 +1773,69 @@ fn view_entry_card(entry: &VaultEntry, selected: bool) -> Element<'_, Message> {
         .into()
 }
 
+fn view_note_card(entry: &VaultEntry, selected: bool) -> Element<'_, Message> {
+    let mut header_row = row![
+        container(text("Secure Note").size(10).font(theme::FONT_SEMIBOLD))
+            .style(theme::category_badge_style(Category::Notes))
+            .padding([2, 8]),
+        Space::with_width(Length::Fill),
+    ]
+    .align_y(Alignment::Center);
+
+    if entry.is_favorite() {
+        header_row = header_row.push(
+            text("*")
+                .size(14)
+                .font(theme::FONT_BOLD)
+                .style(theme::favorite_text_style),
+        );
+    }
+
+    let snippet = entry.notes().map_or_else(
+        || "No note content yet.".to_owned(),
+        |n| note_preview_snippet(n.expose()),
+    );
+
+    let body = column![
+        header_row,
+        Space::with_height(4),
+        text(entry.title()).size(16).font(theme::FONT_BOLD),
+        container(text(snippet).size(12).style(theme::muted_text_style))
+            .height(52)
+            .width(Length::Fill),
+        text(format!("Updated {}", format_unix_date(entry.updated_at())))
+            .size(10)
+            .style(theme::muted_text_style),
+    ]
+    .spacing(6)
+    .width(Length::Fill);
+
+    button(body)
+        .style(theme::grid_card_button(selected))
+        .on_press(Message::SelectEntry(entry.id()))
+        .width(Length::Fill)
+        .padding(14)
+        .into()
+}
+
 fn view_detail_drawer(
     entry: &VaultEntry,
     show_password: bool,
     confirm_delete: bool,
 ) -> Element<'_, Message> {
+    let is_pure_note = entry.category() == Category::Notes
+        && entry.username().is_empty()
+        && entry.password().is_empty();
+
     let mut drawer_col = column![
         view_drawer_header(entry),
         horizontal_rule(1).style(theme::subtle_rule),
-        view_entry_credentials(entry, show_password),
     ]
     .spacing(12);
+
+    if !is_pure_note {
+        drawer_col = drawer_col.push(view_entry_credentials(entry, show_password));
+    }
 
     if let Some(totp_row) = view_totp_section(entry) {
         drawer_col = drawer_col.push(totp_row);
@@ -1705,8 +1843,19 @@ fn view_detail_drawer(
     if let Some(url_row) = view_entry_url(entry) {
         drawer_col = drawer_col.push(url_row);
     }
-    if let Some(notes_row) = view_entry_notes(entry) {
+    if let Some(notes_row) = view_entry_notes(entry, is_pure_note) {
         drawer_col = drawer_col.push(notes_row);
+    } else if is_pure_note {
+        drawer_col = drawer_col.push(
+            container(
+                text("This secure note is empty. Click Edit to add content.")
+                    .size(13)
+                    .style(theme::muted_text_style),
+            )
+            .style(theme::field_row_style)
+            .padding(14)
+            .width(Length::Fill),
+        );
     }
 
     let updated_label = format_unix_timestamp(entry.updated_at());
@@ -1803,30 +1952,43 @@ fn view_entry_url(entry: &VaultEntry) -> Option<Element<'_, Message>> {
     )
 }
 
-fn view_entry_notes(entry: &VaultEntry) -> Option<Element<'_, Message>> {
+fn view_entry_notes(entry: &VaultEntry, primary_copy: bool) -> Option<Element<'_, Message>> {
     let notes = entry.notes()?;
+    let label = if primary_copy { "SECURE NOTE" } else { "NOTES" };
+    let copy_btn = if primary_copy {
+        button(text("Copy Note").size(11).font(theme::FONT_SEMIBOLD))
+            .style(theme::primary_button)
+            .on_press(Message::CopyText {
+                label: "Secure Note",
+                value: notes.expose().to_owned(),
+                is_secret: true,
+            })
+            .padding([5, 11])
+    } else {
+        button(text("Copy").size(11).font(theme::FONT_SEMIBOLD))
+            .style(theme::ghost_button)
+            .on_press(Message::CopyText {
+                label: "Notes",
+                value: notes.expose().to_owned(),
+                is_secret: true,
+            })
+            .padding([3, 8])
+    };
     Some(
         container(
             column![
                 row![
-                    field_label("NOTES"),
+                    field_label(label),
                     Space::with_width(Length::Fill),
-                    button(text("Copy").size(11).font(theme::FONT_SEMIBOLD))
-                        .style(theme::ghost_button)
-                        .on_press(Message::CopyText {
-                            label: "Notes",
-                            value: notes.expose().to_owned(),
-                            is_secret: true,
-                        })
-                        .padding([3, 8]),
+                    copy_btn
                 ]
                 .align_y(Alignment::Center),
                 text(notes.expose()).size(13),
             ]
-            .spacing(6),
+            .spacing(8),
         )
         .style(theme::field_row_style)
-        .padding(12)
+        .padding(14)
         .width(Length::Fill)
         .into(),
     )
@@ -1947,6 +2109,10 @@ fn view_delete_bar(confirm_delete: bool) -> Element<'static, Message> {
 }
 
 fn view_entry_form(form: &EntryForm) -> Element<'_, Message> {
+    if form.category == Category::Notes {
+        return view_secure_note_form(form);
+    }
+
     let heading = if form.editing_id.is_some() {
         "Edit Credential"
     } else {
@@ -2014,6 +2180,93 @@ fn view_entry_form(form: &EntryForm) -> Element<'_, Message> {
     ]
     .spacing(12)
     .max_width(600);
+
+    scrollable(
+        container(form_col)
+            .style(theme::card_style)
+            .padding(24)
+            .width(Length::Fill),
+    )
+    .style(theme::thin_scrollable)
+    .height(Length::Fill)
+    .width(Length::Fill)
+    .into()
+}
+
+fn view_secure_note_form(form: &EntryForm) -> Element<'_, Message> {
+    let heading = if form.editing_id.is_some() {
+        "Edit Secure Note"
+    } else {
+        "New Secure Note"
+    };
+
+    let form_col = column![
+        row![
+            button(text("< Back to Vault").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::ghost_button)
+                .on_press(Message::CancelForm)
+                .padding([6, 10]),
+            Space::with_width(Length::Fill),
+        ],
+        column![
+            text(heading).size(22).font(theme::FONT_BOLD),
+            text("Encrypted locally with XChaCha20-Poly1305. Ideal for recovery codes, license keys, or private memos.")
+                .size(12)
+                .style(theme::muted_text_style),
+        ]
+        .spacing(3),
+        horizontal_rule(1).style(theme::subtle_rule),
+        row![
+            column![
+                field_label("NOTE TITLE *"),
+                text_input("e.g. GitHub Recovery Codes, Wi-Fi Password", &form.title)
+                    .style(theme::styled_input)
+                    .on_input(Message::FormTitleChanged)
+                    .padding(10),
+            ]
+            .spacing(5)
+            .width(Length::FillPortion(3)),
+            column![
+                field_label("CATEGORY"),
+                pick_list(
+                    Category::all(),
+                    Some(form.category),
+                    Message::FormCategoryChanged
+                )
+                .style(theme::styled_pick_list)
+                .padding(10)
+                .width(Length::Fill),
+            ]
+            .spacing(5)
+            .width(Length::FillPortion(2)),
+        ]
+        .spacing(12),
+        column![
+            field_label("SECURE NOTE CONTENT"),
+            text_editor(&form.note_editor)
+                .placeholder("Write recovery codes, software keys, Wi-Fi details, or private notes...")
+                .style(theme::styled_editor)
+                .on_action(Message::FormNoteEditorAction)
+                .height(220)
+                .padding(12),
+        ]
+        .spacing(6),
+        horizontal_rule(1).style(theme::subtle_rule),
+        row![
+            Space::with_width(Length::Fill),
+            button(text("Cancel").size(13).font(theme::FONT_SEMIBOLD))
+                .style(theme::secondary_button)
+                .on_press(Message::CancelForm)
+                .padding([10, 18]),
+            button(text("Save Secure Note").size(13).font(theme::FONT_SEMIBOLD))
+                .style(theme::primary_button)
+                .on_press(Message::SaveEntryForm)
+                .padding([10, 22]),
+        ]
+        .spacing(10),
+    ]
+    .spacing(12)
+    .max_width(620);
 
     scrollable(
         container(form_col)
@@ -2677,6 +2930,30 @@ fn first_initial(title: &str) -> String {
         .next()
         .map_or('?', |c| c.to_ascii_uppercase())
         .to_string()
+}
+
+fn note_preview_snippet(raw: &str) -> String {
+    let compact: String = raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" • ");
+    if compact.is_empty() {
+        return "Empty note".to_owned();
+    }
+    let mut chars = compact.chars();
+    let preview: String = chars.by_ref().take(88).collect();
+    if chars.next().is_some() {
+        format!("{preview}...")
+    } else {
+        preview
+    }
+}
+
+fn format_unix_date(ts: u64) -> String {
+    let full = format_unix_timestamp(ts);
+    full.split(" • ").next().unwrap_or(&full).to_owned()
 }
 
 fn display_domain(url: &str) -> String {

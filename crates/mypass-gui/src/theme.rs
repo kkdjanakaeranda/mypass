@@ -3,7 +3,7 @@
 use iced::font::{Family, Weight};
 use iced::widget::{
     button, checkbox, container, pick_list, progress_bar, rule, scrollable, slider, text,
-    text_input,
+    text_editor, text_input,
 };
 use iced::{Border, Color, Font, Theme};
 use mypass_core::{Category, PasswordStrength};
@@ -515,6 +515,33 @@ pub fn borderless_input(theme: &Theme, _status: text_input::Status) -> text_inpu
     text_input::Style {
         background: Color::TRANSPARENT.into(),
         border: Border::default(),
+        icon: p.muted_text,
+        placeholder: p.muted_text,
+        value: p.text,
+        selection: p.accent_soft,
+    }
+}
+
+/// Multi-line rounded text editor style for Secure Notes.
+#[must_use]
+pub fn styled_editor(theme: &Theme, status: text_editor::Status) -> text_editor::Style {
+    let p = Palette::from_theme(theme);
+    let border_color = match status {
+        text_editor::Status::Focused => p.accent,
+        text_editor::Status::Hovered => p.muted_text,
+        _ => p.card_border,
+    };
+    text_editor::Style {
+        background: p.field_bg.into(),
+        border: Border {
+            color: border_color,
+            width: if matches!(status, text_editor::Status::Focused) {
+                1.5
+            } else {
+                1.0
+            },
+            radius: 10.0.into(),
+        },
         icon: p.muted_text,
         placeholder: p.muted_text,
         value: p.text,
