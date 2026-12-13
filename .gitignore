@@ -1,6 +1,11 @@
-# Rust build artifacts
+# Rust build artifacts & packaged installers
 /target/
+/installer-dist/
 **/*.rs.bk
+
+# Browser extension signing keys & packed packages
+*.pem
+*.crx
 
 # Vault data, backups, and temporary files (never commit user secrets)
 *.mypass
