@@ -1,0 +1,17 @@
+[package]
+name = "mypass-host"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Local Native Messaging host bridging MyPass encrypted vaults to Chrome/Edge browser extensions."
+
+[lints]
+workspace = true
+
+[dependencies]
+directories.workspace = true
+mypass-core = { path = "../mypass-core" }
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true

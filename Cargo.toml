@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/mypass-core",
     "crates/mypass-gui",
+    "crates/mypass-host",
 ]
 
 [workspace.package]
