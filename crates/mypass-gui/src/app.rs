@@ -21,6 +21,7 @@ use rfd::FileDialog;
 use zeroize::Zeroize;
 
 use crate::config::AppConfig;
+use crate::icons::{self, Icon};
 use crate::logo;
 use crate::theme;
 
@@ -58,10 +59,10 @@ struct LockedState {
     show_password: bool,
 }
 
-/// Sidebar filter selection.
+/// Left icon-rail filter selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SidebarFilter {
-    /// Show every entry in the vault.
+    /// Show every entry in the vault (`Dashboard`).
     All,
     /// Show only entries marked as favorites.
     Favorites,
@@ -69,7 +70,21 @@ pub enum SidebarFilter {
     Category(Category),
 }
 
-/// Sort order for the middle entry list.
+impl SidebarFilter {
+    const fn heading(self) -> &'static str {
+        match self {
+            Self::All => "All Items",
+            Self::Favorites => "Favorites",
+            Self::Category(Category::Login) => "Passwords",
+            Self::Category(Category::Finance) => "Finance",
+            Self::Category(Category::Work) => "Work",
+            Self::Category(Category::Personal) => "Personal",
+            Self::Category(Category::Notes) => "Notes",
+        }
+    }
+}
+
+/// Sort order for the dashboard card grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SortOrder {
     Alphabetical,
@@ -86,8 +101,8 @@ impl SortOrder {
 
     const fn label(self) -> &'static str {
         match self {
-            Self::Alphabetical => "Sort: A-Z",
-            Self::RecentlyUpdated => "Sort: Recent",
+            Self::Alphabetical => "Sort By: Name (A to Z)",
+            Self::RecentlyUpdated => "Sort By: Recently Updated",
         }
     }
 }
@@ -100,12 +115,12 @@ struct UnlockedState {
     sort_order: SortOrder,
     selected_entry: Option<EntryId>,
     show_detail_password: bool,
-    panel: RightPanel,
+    panel: MainPanel,
     confirm_delete: bool,
 }
 
-enum RightPanel {
-    ViewEntry,
+enum MainPanel {
+    VaultGrid,
     EditForm(EntryForm),
     Generator(GeneratorState),
     HealthAudit,
@@ -153,7 +168,7 @@ pub enum ShortcutAction {
     NewEntry,
     /// Lock the vault immediately (`Ctrl+L`).
     LockVault,
-    /// Dismiss active dialog/form or clear search (`Escape`).
+    /// Dismiss active dialog/drawer/form or clear search (`Escape`).
     Escape,
 }
 
@@ -175,6 +190,8 @@ pub enum Message {
     ToggleSortOrder,
     FilterSelected(SidebarFilter),
     SelectEntry(EntryId),
+    CloseDetail,
+    DismissWelcomeBanner,
     LockVault,
     ToggleTheme,
     DismissStatus,
@@ -268,7 +285,7 @@ impl MyPassApp {
         }
     }
 
-    /// Active theme (Dark or Light).
+    /// Active theme (Light or Dark).
     #[must_use]
     pub const fn theme(&self) -> Theme {
         if self.config.dark_mode {
@@ -310,6 +327,10 @@ impl MyPassApp {
                 self.config.dark_mode = !self.config.dark_mode;
                 self.config.save();
             }
+            Message::DismissWelcomeBanner => {
+                self.config.show_welcome_banner = false;
+                self.config.save();
+            }
             Message::DismissStatus => {
                 self.status_message = None;
             }
@@ -346,9 +367,12 @@ impl MyPassApp {
         };
 
         match action {
-            ShortcutAction::FocusSearch => text_input::focus(search_input_id()),
+            ShortcutAction::FocusSearch => {
+                unlocked.panel = MainPanel::VaultGrid;
+                text_input::focus(search_input_id())
+            }
             ShortcutAction::NewEntry => {
-                unlocked.panel = RightPanel::EditForm(EntryForm::default());
+                unlocked.panel = MainPanel::EditForm(EntryForm::default());
                 unlocked.confirm_delete = false;
                 Task::none()
             }
@@ -359,8 +383,11 @@ impl MyPassApp {
             ShortcutAction::Escape => {
                 if unlocked.confirm_delete {
                     unlocked.confirm_delete = false;
-                } else if !matches!(unlocked.panel, RightPanel::ViewEntry) {
-                    unlocked.panel = RightPanel::ViewEntry;
+                } else if !matches!(unlocked.panel, MainPanel::VaultGrid) {
+                    unlocked.panel = MainPanel::VaultGrid;
+                } else if unlocked.selected_entry.is_some() {
+                    unlocked.selected_entry = None;
+                    unlocked.show_detail_password = false;
                 } else if !unlocked.search_query.is_empty() {
                     unlocked.search_query.clear();
                 } else {
@@ -410,16 +437,15 @@ impl MyPassApp {
                 match result {
                     Ok(session) => {
                         self.config.record_vault(&path);
-                        let first_id = session.vault().search("", None).first().map(|e| e.id());
                         self.screen = Screen::Unlocked(Box::new(UnlockedState {
                             session,
                             vault_path: path,
                             search_query: String::new(),
                             filter: SidebarFilter::All,
                             sort_order: SortOrder::Alphabetical,
-                            selected_entry: first_id,
+                            selected_entry: None,
                             show_detail_password: false,
-                            panel: RightPanel::ViewEntry,
+                            panel: MainPanel::VaultGrid,
                             confirm_delete: false,
                         }));
                         self.status_message = None;
@@ -444,6 +470,7 @@ impl MyPassApp {
             }
             Message::SearchChanged(q) => {
                 unlocked.search_query = q;
+                unlocked.panel = MainPanel::VaultGrid;
                 unlocked.confirm_delete = false;
             }
             Message::ClearSearch => {
@@ -455,12 +482,18 @@ impl MyPassApp {
             }
             Message::FilterSelected(filter) => {
                 unlocked.filter = filter;
+                unlocked.panel = MainPanel::VaultGrid;
                 unlocked.confirm_delete = false;
             }
             Message::SelectEntry(id) => {
                 unlocked.selected_entry = Some(id);
                 unlocked.show_detail_password = false;
-                unlocked.panel = RightPanel::ViewEntry;
+                unlocked.panel = MainPanel::VaultGrid;
+                unlocked.confirm_delete = false;
+            }
+            Message::CloseDetail => {
+                unlocked.selected_entry = None;
+                unlocked.show_detail_password = false;
                 unlocked.confirm_delete = false;
             }
             Message::ToggleDetailPassword => {
@@ -477,12 +510,12 @@ impl MyPassApp {
                 Err(err) => self.set_error(err.to_string()),
             },
             Message::StartNewEntry => {
-                unlocked.panel = RightPanel::EditForm(EntryForm::default());
+                unlocked.panel = MainPanel::EditForm(EntryForm::default());
                 unlocked.confirm_delete = false;
             }
             Message::StartEditEntry(id) => {
                 if let Some(entry) = unlocked.session.vault().get_entry(id) {
-                    unlocked.panel = RightPanel::EditForm(EntryForm {
+                    unlocked.panel = MainPanel::EditForm(EntryForm {
                         editing_id: Some(id),
                         title: entry.title().to_owned(),
                         username: entry.username().to_owned(),
@@ -499,47 +532,47 @@ impl MyPassApp {
                 }
             }
             Message::FormTitleChanged(v) => {
-                if let RightPanel::EditForm(form) = &mut unlocked.panel {
+                if let MainPanel::EditForm(form) = &mut unlocked.panel {
                     form.title = v;
                 }
             }
             Message::FormUsernameChanged(v) => {
-                if let RightPanel::EditForm(form) = &mut unlocked.panel {
+                if let MainPanel::EditForm(form) = &mut unlocked.panel {
                     form.username = v;
                 }
             }
             Message::FormPasswordChanged(v) => {
-                if let RightPanel::EditForm(form) = &mut unlocked.panel {
+                if let MainPanel::EditForm(form) = &mut unlocked.panel {
                     form.password = v;
                 }
             }
             Message::FormUrlChanged(v) => {
-                if let RightPanel::EditForm(form) = &mut unlocked.panel {
+                if let MainPanel::EditForm(form) = &mut unlocked.panel {
                     form.url = v;
                 }
             }
             Message::FormNotesChanged(v) => {
-                if let RightPanel::EditForm(form) = &mut unlocked.panel {
+                if let MainPanel::EditForm(form) = &mut unlocked.panel {
                     form.notes = v;
                 }
             }
             Message::FormTotpChanged(v) => {
-                if let RightPanel::EditForm(form) = &mut unlocked.panel {
+                if let MainPanel::EditForm(form) = &mut unlocked.panel {
                     form.totp_secret = v;
                 }
             }
             Message::FormCategoryChanged(cat) => {
-                if let RightPanel::EditForm(form) = &mut unlocked.panel {
+                if let MainPanel::EditForm(form) = &mut unlocked.panel {
                     form.category = cat;
                 }
             }
             Message::FormToggleShowPassword(show) => {
-                if let RightPanel::EditForm(form) = &mut unlocked.panel {
+                if let MainPanel::EditForm(form) = &mut unlocked.panel {
                     form.show_password = show;
                 }
             }
             Message::FormGeneratePassword => {
-                if let RightPanel::EditForm(form) = &mut unlocked.panel {
+                if let MainPanel::EditForm(form) = &mut unlocked.panel {
                     match generate_password(&PasswordGeneratorConfig::default()) {
                         Ok(pw) => pw.expose().clone_into(&mut form.password),
                         Err(err) => self.set_error(err.to_string()),
@@ -547,18 +580,17 @@ impl MyPassApp {
                 }
             }
             Message::SaveEntryForm => self.save_entry_form(),
-            Message::CancelForm => unlocked.panel = RightPanel::ViewEntry,
+            Message::CancelForm => unlocked.panel = MainPanel::VaultGrid,
             Message::RequestDeleteEntry => unlocked.confirm_delete = true,
             Message::CancelDeleteEntry => unlocked.confirm_delete = false,
             Message::ConfirmDeleteEntry => {
                 if let Some(id) = unlocked.selected_entry {
                     match unlocked.session.remove_entry(id) {
                         Ok(_) => {
-                            unlocked.selected_entry =
-                                filtered_entries(unlocked).first().map(|e| e.id());
+                            unlocked.selected_entry = None;
                             unlocked.show_detail_password = false;
                             unlocked.confirm_delete = false;
-                            unlocked.panel = RightPanel::ViewEntry;
+                            unlocked.panel = MainPanel::VaultGrid;
                             self.set_info("Entry deleted.");
                         }
                         Err(err) => self.set_error(err.to_string()),
@@ -568,13 +600,13 @@ impl MyPassApp {
             Message::OpenGenerator => {
                 let cfg = PasswordGeneratorConfig::default();
                 let generated = generate_password(&cfg).ok();
-                unlocked.panel = RightPanel::Generator(GeneratorState {
+                unlocked.panel = MainPanel::Generator(GeneratorState {
                     config: cfg,
                     generated,
                 });
             }
             Message::GenLengthChanged(len) => {
-                if let RightPanel::Generator(gen_state) = &mut unlocked.panel {
+                if let MainPanel::Generator(gen_state) = &mut unlocked.panel {
                     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                     {
                         gen_state.config.length = (len.round() as usize).clamp(8, 64);
@@ -588,7 +620,7 @@ impl MyPassApp {
             Message::GenSymbolsToggled(v) => self.update_gen_flag(|c| c.symbols = v),
             Message::GenAmbiguousToggled(v) => self.update_gen_flag(|c| c.exclude_ambiguous = v),
             Message::GeneratePasswordNow => {
-                if let RightPanel::Generator(gen_state) = &mut unlocked.panel {
+                if let MainPanel::Generator(gen_state) = &mut unlocked.panel {
                     match generate_password(&gen_state.config) {
                         Ok(pw) => gen_state.generated = Some(pw),
                         Err(err) => self.set_error(err.to_string()),
@@ -596,28 +628,28 @@ impl MyPassApp {
                 }
             }
             Message::OpenHealthAudit => {
-                unlocked.panel = RightPanel::HealthAudit;
+                unlocked.panel = MainPanel::HealthAudit;
             }
             Message::OpenChangePassword => {
-                unlocked.panel = RightPanel::ChangeMasterPassword(ChangePasswordForm::default());
+                unlocked.panel = MainPanel::ChangeMasterPassword(ChangePasswordForm::default());
             }
             Message::CurrentMasterChanged(v) => {
-                if let RightPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
+                if let MainPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
                     form.current = v;
                 }
             }
             Message::NewMasterChanged(v) => {
-                if let RightPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
+                if let MainPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
                     form.new_password = v;
                 }
             }
             Message::ConfirmNewMasterChanged(v) => {
-                if let RightPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
+                if let MainPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
                     form.confirm = v;
                 }
             }
             Message::ToggleShowMasterFormPasswords(show) => {
-                if let RightPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
+                if let MainPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
                     form.show_passwords = show;
                 }
             }
@@ -631,7 +663,7 @@ impl MyPassApp {
         let Screen::Unlocked(unlocked) = &mut self.screen else {
             return;
         };
-        let RightPanel::EditForm(form) = &mut unlocked.panel else {
+        let MainPanel::EditForm(form) = &mut unlocked.panel else {
             return;
         };
 
@@ -675,7 +707,7 @@ impl MyPassApp {
             Ok(id) => {
                 unlocked.selected_entry = Some(id);
                 unlocked.show_detail_password = false;
-                unlocked.panel = RightPanel::ViewEntry;
+                unlocked.panel = MainPanel::VaultGrid;
                 self.set_info("Vault encrypted and saved.");
             }
             Err(err) => self.set_error(err.to_string()),
@@ -686,7 +718,7 @@ impl MyPassApp {
         let Screen::Unlocked(unlocked) = &mut self.screen else {
             return;
         };
-        let RightPanel::ChangeMasterPassword(form) = &mut unlocked.panel else {
+        let MainPanel::ChangeMasterPassword(form) = &mut unlocked.panel else {
             return;
         };
 
@@ -701,7 +733,7 @@ impl MyPassApp {
 
         match unlocked.session.change_master_password(&cur, &next) {
             Ok(()) => {
-                unlocked.panel = RightPanel::ViewEntry;
+                unlocked.panel = MainPanel::VaultGrid;
                 self.set_info("Master password rotated and vault re-encrypted.");
             }
             Err(err) => self.set_error(err.to_string()),
@@ -710,7 +742,7 @@ impl MyPassApp {
 
     fn update_gen_flag(&mut self, mutate: impl FnOnce(&mut PasswordGeneratorConfig)) {
         if let Screen::Unlocked(unlocked) = &mut self.screen {
-            if let RightPanel::Generator(gen_state) = &mut unlocked.panel {
+            if let MainPanel::Generator(gen_state) = &mut unlocked.panel {
                 mutate(&mut gen_state.config);
                 if let Ok(pw) = generate_password(&gen_state.config) {
                     gen_state.generated = Some(pw);
@@ -910,7 +942,7 @@ impl MyPassApp {
                 button(
                     text(if locked.show_password { "Hide" } else { "Show" })
                         .size(12)
-                        .font(theme::FONT_SEMIBOLD)
+                        .font(theme::FONT_SEMIBOLD),
                 )
                 .style(theme::secondary_button)
                 .on_press(Message::ToggleShowAuthPassword(!locked.show_password))
@@ -971,17 +1003,17 @@ impl MyPassApp {
             .size(11)
             .style(theme::muted_text_style);
 
-        let stack = column![card, security_caption]
-            .spacing(16)
-            .align_x(Alignment::Center);
-
-        container(stack)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .padding(24)
-            .into()
+        container(
+            column![card, security_caption]
+                .spacing(16)
+                .align_x(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .center_x(Length::Fill)
+        .center_y(Length::Fill)
+        .padding(24)
+        .into()
     }
 
     fn view_locked_footer(&self) -> Element<'_, Message> {
@@ -1051,51 +1083,64 @@ impl MyPassApp {
     }
 
     fn view_unlocked<'a>(&'a self, unlocked: &'a UnlockedState) -> Element<'a, Message> {
-        let top_bar = self.view_top_bar(unlocked);
-        let sidebar = view_sidebar(unlocked);
-        let entry_list = view_entry_list(unlocked);
-        let detail = view_right_panel(unlocked);
+        let palette = theme::Palette::from_theme(&self.theme());
+        let rail = view_icon_rail(unlocked, &palette);
+        let top_bar = self.view_top_bar(unlocked, &palette);
+        let main_area = self.view_main_area(unlocked);
 
-        let workspace_body = row![
-            sidebar,
-            vertical_rule(1).style(theme::subtle_rule),
-            entry_list,
-            vertical_rule(1).style(theme::subtle_rule),
-            detail,
-        ]
-        .height(Length::Fill)
-        .width(Length::Fill);
+        let right_column = column![top_bar, main_area]
+            .width(Length::Fill)
+            .height(Length::Fill);
 
-        column![
-            top_bar,
-            horizontal_rule(1).style(theme::subtle_rule),
-            workspace_body
+        row![
+            rail,
+            vertical_rule(1).style(theme::subtle_rule),
+            right_column
         ]
-        .height(Length::Fill)
         .width(Length::Fill)
+        .height(Length::Fill)
         .into()
     }
 
-    fn view_top_bar<'a>(&'a self, unlocked: &'a UnlockedState) -> Element<'a, Message> {
+    fn view_top_bar<'a>(
+        &'a self,
+        unlocked: &'a UnlockedState,
+        palette: &theme::Palette,
+    ) -> Element<'a, Message> {
         let remaining_lock = AUTO_LOCK_SECONDS.saturating_sub(self.idle_seconds);
         let mins = remaining_lock / 60;
         let secs = remaining_lock % 60;
         let vault_name = file_label(&unlocked.vault_path);
 
-        let mut bar = row![
-            row![
-                brand_logo(30),
-                text("MyPass").size(17).font(theme::FONT_BOLD),
-                container(text(vault_name).size(11).font(theme::FONT_SEMIBOLD))
-                    .style(theme::pill_badge_style)
-                    .padding([4, 10]),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center),
-            Space::with_width(Length::Fill),
+        let mut search_inner = row![
+            icons::view(Icon::Search, 15, palette.muted_text),
+            text_input("Search my vault", &unlocked.search_query)
+                .id(search_input_id())
+                .style(theme::borderless_input)
+                .on_input(Message::SearchChanged)
+                .padding([6, 4])
+                .width(Length::Fill),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
+
+        if !unlocked.search_query.is_empty() {
+            search_inner = search_inner.push(
+                button(text("×").size(14))
+                    .style(theme::ghost_button)
+                    .on_press(Message::ClearSearch)
+                    .padding([2, 6]),
+            );
+        }
+
+        let search_box = container(search_inner)
+            .style(theme::search_box_style)
+            .padding([3, 12])
+            .width(340);
+
+        let mut bar = row![search_box, Space::with_width(Length::Fill)]
+            .spacing(10)
+            .align_y(Alignment::Center);
 
         if let Some((clip_secs, _)) = &self.clipboard_countdown {
             bar = bar.push(
@@ -1113,7 +1158,7 @@ impl MyPassApp {
                     .align_y(Alignment::Center),
                 )
                 .style(theme::warning_pill_style)
-                .padding([3, 10]),
+                .padding([4, 10]),
             );
         }
 
@@ -1130,10 +1175,10 @@ impl MyPassApp {
                     .padding([5, 10]),
             )
             .push(
-                button(text("+ New Entry").size(13).font(theme::FONT_SEMIBOLD))
+                button(text("+ Add Item").size(12).font(theme::FONT_SEMIBOLD))
                     .style(theme::primary_button)
                     .on_press(Message::StartNewEntry)
-                    .padding([7, 14]),
+                    .padding([8, 14]),
             )
             .push(
                 button(
@@ -1147,20 +1192,81 @@ impl MyPassApp {
                 )
                 .style(theme::secondary_button)
                 .on_press(Message::ToggleTheme)
-                .padding([7, 12]),
+                .padding([8, 12]),
             )
             .push(
-                button(text("Lock").size(12).font(theme::FONT_SEMIBOLD))
-                    .style(theme::danger_subtle_button)
-                    .on_press(Message::LockVault)
-                    .padding([7, 14]),
+                row![
+                    column![
+                        text(vault_name).size(12).font(theme::FONT_BOLD),
+                        text("Local Encrypted Vault")
+                            .size(10)
+                            .style(theme::muted_text_style),
+                    ]
+                    .spacing(1)
+                    .align_x(Alignment::End),
+                    button(text("Lock").size(12).font(theme::FONT_SEMIBOLD))
+                        .style(theme::danger_subtle_button)
+                        .on_press(Message::LockVault)
+                        .padding([8, 12]),
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center),
             );
 
-        container(bar)
-            .style(theme::top_bar_style)
+        container(bar).width(Length::Fill).padding([16, 24]).into()
+    }
+
+    fn view_main_area<'a>(&'a self, unlocked: &'a UnlockedState) -> Element<'a, Message> {
+        let content: Element<'a, Message> = match &unlocked.panel {
+            MainPanel::VaultGrid => self.view_dashboard(unlocked),
+            MainPanel::EditForm(form) => view_entry_form(form),
+            MainPanel::Generator(gen_state) => view_generator(gen_state),
+            MainPanel::HealthAudit => view_health_audit(unlocked),
+            MainPanel::ChangeMasterPassword(form) => view_change_password(form),
+        };
+
+        container(content)
             .width(Length::Fill)
-            .padding([10, 18])
+            .height(Length::Fill)
+            .padding([0, 24])
             .into()
+    }
+
+    fn view_dashboard<'a>(&'a self, unlocked: &'a UnlockedState) -> Element<'a, Message> {
+        let mut left_col = column![].spacing(18).width(Length::Fill);
+
+        if self.config.show_welcome_banner {
+            left_col = left_col.push(view_welcome_banner(unlocked));
+        }
+
+        let has_drawer = unlocked.selected_entry.is_some();
+        let columns_count = if has_drawer { 2 } else { 3 };
+        left_col = left_col.push(view_card_grid_panel(unlocked, columns_count));
+
+        let main_scroll = scrollable(container(left_col).width(Length::Fill).padding([0, 0]))
+            .style(theme::thin_scrollable)
+            .height(Length::Fill)
+            .width(Length::Fill);
+
+        if let Some(entry) = unlocked
+            .selected_entry
+            .and_then(|id| unlocked.session.vault().get_entry(id))
+        {
+            row![
+                main_scroll,
+                view_detail_drawer(
+                    entry,
+                    unlocked.show_detail_password,
+                    unlocked.confirm_delete
+                ),
+            ]
+            .spacing(18)
+            .height(Length::Fill)
+            .width(Length::Fill)
+            .into()
+        } else {
+            main_scroll.into()
+        }
     }
 }
 
@@ -1209,147 +1315,198 @@ fn view_locked_header(locked: &LockedState) -> Element<'_, Message> {
     .into()
 }
 
-fn view_sidebar(unlocked: &UnlockedState) -> Element<'_, Message> {
-    let entries = unlocked.session.vault().entries();
-    let total_count = entries.len();
-    let fav_count = entries.iter().filter(|e| e.is_favorite()).count();
-    let audit = audit_vault(unlocked.session.vault());
+fn view_icon_rail<'a>(
+    unlocked: &'a UnlockedState,
+    palette: &theme::Palette,
+) -> Element<'a, Message> {
+    let on_grid = matches!(unlocked.panel, MainPanel::VaultGrid);
 
-    let mut col = column![
-        section_header("VAULT"),
-        sidebar_nav_item(
-            "All Items",
-            total_count,
-            unlocked.filter == SidebarFilter::All,
+    let nav = column![
+        container(brand_logo(34))
+            .width(Length::Fill)
+            .center_x(Length::Fill)
+            .padding([8, 0]),
+        Space::with_height(14),
+        rail_item(
+            Icon::Dashboard,
+            "Dashboard",
+            on_grid && unlocked.filter == SidebarFilter::All,
+            palette,
             Message::FilterSelected(SidebarFilter::All),
         ),
-        sidebar_nav_item(
+        rail_item(
+            Icon::Shield,
+            "Passwords",
+            on_grid && unlocked.filter == SidebarFilter::Category(Category::Login),
+            palette,
+            Message::FilterSelected(SidebarFilter::Category(Category::Login)),
+        ),
+        rail_item(
+            Icon::Notes,
+            "Notes",
+            on_grid && unlocked.filter == SidebarFilter::Category(Category::Notes),
+            palette,
+            Message::FilterSelected(SidebarFilter::Category(Category::Notes)),
+        ),
+        rail_item(
+            Icon::Star,
             "Favorites",
-            fav_count,
-            unlocked.filter == SidebarFilter::Favorites,
+            on_grid && unlocked.filter == SidebarFilter::Favorites,
+            palette,
             Message::FilterSelected(SidebarFilter::Favorites),
         ),
-        Space::with_height(8),
+        rail_item(
+            Icon::Finance,
+            "Finance",
+            on_grid && unlocked.filter == SidebarFilter::Category(Category::Finance),
+            palette,
+            Message::FilterSelected(SidebarFilter::Category(Category::Finance)),
+        ),
+        rail_item(
+            Icon::Work,
+            "Work",
+            on_grid && unlocked.filter == SidebarFilter::Category(Category::Work),
+            palette,
+            Message::FilterSelected(SidebarFilter::Category(Category::Work)),
+        ),
+        rail_item(
+            Icon::Personal,
+            "Personal",
+            on_grid && unlocked.filter == SidebarFilter::Category(Category::Personal),
+            palette,
+            Message::FilterSelected(SidebarFilter::Category(Category::Personal)),
+        ),
+        Space::with_height(Length::Fill),
         horizontal_rule(1).style(theme::subtle_rule),
         Space::with_height(6),
-        section_header("CATEGORIES"),
+        rail_item(
+            Icon::Key,
+            "Generator",
+            matches!(unlocked.panel, MainPanel::Generator(_)),
+            palette,
+            Message::OpenGenerator,
+        ),
+        rail_item(
+            Icon::Audit,
+            "Audit",
+            matches!(unlocked.panel, MainPanel::HealthAudit),
+            palette,
+            Message::OpenHealthAudit,
+        ),
+        rail_item(
+            Icon::Settings,
+            "Settings",
+            matches!(unlocked.panel, MainPanel::ChangeMasterPassword(_)),
+            palette,
+            Message::OpenChangePassword,
+        ),
     ]
-    .spacing(4);
+    .spacing(4)
+    .align_x(Alignment::Center);
 
-    for &cat in Category::all() {
-        let count = entries.iter().filter(|e| e.category() == cat).count();
-        let active = unlocked.filter == SidebarFilter::Category(cat);
-        col = col.push(sidebar_nav_item(
-            cat.to_string(),
-            count,
-            active,
-            Message::FilterSelected(SidebarFilter::Category(cat)),
-        ));
-    }
-
-    let health_badge: Element<'_, Message> = if total_count > 0 {
-        let (fg, bg) = theme::health_score_colors(audit.health_score);
-        container(
-            text(format!("{}%", audit.health_score))
-                .size(11)
-                .font(theme::FONT_SEMIBOLD),
-        )
-        .style(theme::colored_pill_style(fg, bg))
-        .padding([2, 7])
-        .into()
-    } else {
-        Space::with_width(0).into()
-    };
-
-    col = col
-        .push(Space::with_height(Length::Fill))
-        .push(horizontal_rule(1).style(theme::subtle_rule))
-        .push(Space::with_height(6))
-        .push(view_sidebar_tools(unlocked, health_badge));
-
-    container(col)
-        .style(theme::sidebar_style)
-        .width(228)
+    container(nav)
+        .style(theme::rail_style)
+        .width(92)
         .height(Length::Fill)
-        .padding(14)
+        .padding([12, 8])
         .into()
 }
 
-fn view_sidebar_tools<'a>(
-    unlocked: &'a UnlockedState,
-    health_badge: Element<'a, Message>,
-) -> Element<'a, Message> {
-    column![
-        section_header("TOOLS"),
-        button(
-            text("Password Generator")
-                .size(13)
-                .font(theme::FONT_SEMIBOLD),
-        )
-        .style(theme::nav_button(matches!(
-            unlocked.panel,
-            RightPanel::Generator(_)
-        )))
-        .on_press(Message::OpenGenerator)
-        .padding([8, 12])
-        .width(Length::Fill),
-        button(
-            row![
-                text("Security Audit").size(13).font(theme::FONT_SEMIBOLD),
-                Space::with_width(Length::Fill),
-                health_badge,
-            ]
-            .align_y(Alignment::Center),
-        )
-        .style(theme::nav_button(matches!(
-            unlocked.panel,
-            RightPanel::HealthAudit
-        )))
-        .on_press(Message::OpenHealthAudit)
-        .padding([8, 12])
-        .width(Length::Fill),
-        button(text("Master Password").size(13).font(theme::FONT_SEMIBOLD))
-            .style(theme::nav_button(matches!(
-                unlocked.panel,
-                RightPanel::ChangeMasterPassword(_)
-            )))
-            .on_press(Message::OpenChangePassword)
-            .padding([8, 12])
-            .width(Length::Fill),
-        Space::with_height(4),
-        text("Ctrl+F Search • Ctrl+N New • Ctrl+L Lock")
-            .size(10)
-            .style(theme::muted_text_style),
+fn rail_item(
+    icon: Icon,
+    label: &'static str,
+    active: bool,
+    palette: &theme::Palette,
+    on_press: Message,
+) -> Element<'static, Message> {
+    let icon_color = if active {
+        palette.accent
+    } else {
+        palette.muted_text
+    };
+
+    let content = column![
+        icons::view(icon, 19, icon_color),
+        text(label).size(10).font(if active {
+            theme::FONT_BOLD
+        } else {
+            theme::FONT_SEMIBOLD
+        }),
     ]
     .spacing(4)
+    .align_x(Alignment::Center);
+
+    button(
+        container(content)
+            .width(Length::Fill)
+            .center_x(Length::Fill),
+    )
+    .style(theme::rail_nav_button(active))
+    .on_press(on_press)
+    .width(Length::Fill)
+    .padding([8, 4])
     .into()
 }
 
-fn sidebar_nav_item<'a>(
-    label: impl Into<String>,
-    count: usize,
-    active: bool,
-    on_press: Message,
-) -> Element<'a, Message> {
-    let content = row![
-        text(label.into()).size(13).font(if active {
-            theme::FONT_SEMIBOLD
-        } else {
-            iced::Font::DEFAULT
-        }),
-        Space::with_width(Length::Fill),
-        container(text(count.to_string()).size(11).font(theme::FONT_SEMIBOLD))
-            .style(theme::count_badge_style(active))
-            .padding([2, 7]),
-    ]
-    .align_y(Alignment::Center);
+fn view_welcome_banner(unlocked: &UnlockedState) -> Element<'_, Message> {
+    let total = unlocked.session.vault().len();
+    let report = audit_vault(unlocked.session.vault());
+    let summary = if total == 0 {
+        "Your local vault is encrypted with Argon2id and XChaCha20-Poly1305. Add your first password, note, or 2FA token to stay organized and secure."
+            .to_owned()
+    } else {
+        format!(
+            "Your local vault securely stores {total} encrypted items with a {}% security health score. Everything stays 100% offline on your device.",
+            report.health_score
+        )
+    };
 
-    button(content)
-        .style(theme::nav_button(active))
-        .on_press(on_press)
-        .padding([8, 12])
-        .width(Length::Fill)
-        .into()
+    let badge = container(brand_logo(48))
+        .style(theme::welcome_circle_style)
+        .width(84)
+        .height(84)
+        .center_x(84)
+        .center_y(84);
+
+    let text_col = column![
+        text("Welcome to your vault!")
+            .size(18)
+            .font(theme::FONT_BOLD),
+        text(summary).size(13).style(theme::muted_text_style),
+        Space::with_height(6),
+        row![
+            button(text("+ Add Credential").size(13).font(theme::FONT_SEMIBOLD))
+                .style(theme::primary_button)
+                .on_press(Message::StartNewEntry)
+                .padding([9, 18]),
+            button(text("Security Audit").size(13).font(theme::FONT_SEMIBOLD))
+                .style(theme::secondary_button)
+                .on_press(Message::OpenHealthAudit)
+                .padding([9, 18]),
+            button(text("Maybe Later").size(13).font(theme::FONT_SEMIBOLD))
+                .style(theme::ghost_button)
+                .on_press(Message::DismissWelcomeBanner)
+                .padding([9, 14]),
+        ]
+        .spacing(10),
+    ]
+    .spacing(6)
+    .width(Length::Fill);
+
+    let dismiss_btn = button(text("×").size(16))
+        .style(theme::ghost_button)
+        .on_press(Message::DismissWelcomeBanner)
+        .padding([2, 8]);
+
+    container(
+        row![badge, text_col, dismiss_btn]
+            .spacing(22)
+            .align_y(Alignment::Start),
+    )
+    .style(theme::card_style)
+    .padding(22)
+    .width(Length::Fill)
+    .into()
 }
 
 fn filtered_entries(unlocked: &UnlockedState) -> Vec<&VaultEntry> {
@@ -1379,127 +1536,122 @@ fn filtered_entries(unlocked: &UnlockedState) -> Vec<&VaultEntry> {
     list
 }
 
-fn view_entry_list(unlocked: &UnlockedState) -> Element<'_, Message> {
+fn view_card_grid_panel(unlocked: &UnlockedState, columns_count: usize) -> Element<'_, Message> {
     let filtered = filtered_entries(unlocked);
-    let total_in_vault = unlocked.session.vault().len();
+    let heading = unlocked.filter.heading();
 
-    let mut search_bar = row![
-        text_input("Search title, username, URL...", &unlocked.search_query)
-            .id(search_input_id())
-            .style(theme::styled_input)
-            .on_input(Message::SearchChanged)
-            .padding(10),
-    ]
-    .spacing(6)
-    .align_y(Alignment::Center);
-
-    if !unlocked.search_query.is_empty() {
-        search_bar = search_bar.push(
-            button(text("×").size(15))
-                .style(theme::ghost_button)
-                .on_press(Message::ClearSearch)
-                .padding([8, 10]),
-        );
-    }
-
-    let count_label = if filtered.len() == total_in_vault {
-        if total_in_vault == 1 {
-            "1 item".to_owned()
-        } else {
-            format!("{total_in_vault} items")
-        }
-    } else {
-        format!("{} of {} items", filtered.len(), total_in_vault)
-    };
-
-    let meta_row = row![
-        text(count_label).size(11).style(theme::muted_text_style),
+    let header = row![
+        row![
+            text(heading).size(17).font(theme::FONT_BOLD),
+            container(
+                text(filtered.len().to_string())
+                    .size(11)
+                    .font(theme::FONT_SEMIBOLD),
+            )
+            .style(theme::muted_pill_style)
+            .padding([3, 9]),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
         Space::with_width(Length::Fill),
-        button(text(unlocked.sort_order.label()).size(11))
-            .style(theme::ghost_button)
-            .on_press(Message::ToggleSortOrder)
-            .padding([3, 8]),
+        button(
+            text(unlocked.sort_order.label())
+                .size(12)
+                .font(theme::FONT_SEMIBOLD)
+        )
+        .style(theme::secondary_button)
+        .on_press(Message::ToggleSortOrder)
+        .padding([7, 13]),
     ]
     .align_y(Alignment::Center);
 
-    let mut list_col = column![].spacing(8);
+    let mut panel_col = column![header, Space::with_height(8)].spacing(10);
+
     if filtered.is_empty() {
-        list_col = list_col.push(view_entry_list_empty(unlocked.search_query.is_empty()));
+        panel_col = panel_col.push(view_grid_empty(unlocked.search_query.is_empty()));
     } else {
-        for entry in filtered {
-            let selected = unlocked.selected_entry == Some(entry.id());
-            list_col = list_col.push(view_entry_list_item(entry, selected));
+        for chunk in filtered.chunks(columns_count) {
+            let mut grid_row = row![].spacing(16).width(Length::Fill);
+            for entry in chunk {
+                let selected = unlocked.selected_entry == Some(entry.id());
+                grid_row = grid_row.push(view_entry_card(entry, selected));
+            }
+            for _ in chunk.len()..columns_count {
+                grid_row = grid_row.push(Space::with_width(Length::Fill));
+            }
+            panel_col = panel_col.push(grid_row);
         }
     }
 
-    let pane = column![
-        search_bar,
-        meta_row,
-        scrollable(list_col)
-            .style(theme::thin_scrollable)
-            .height(Length::Fill),
-    ]
-    .spacing(10);
-
-    container(pane)
-        .style(theme::list_pane_style)
-        .width(320)
-        .height(Length::Fill)
-        .padding(14)
+    container(panel_col)
+        .style(theme::card_style)
+        .padding(22)
+        .width(Length::Fill)
         .into()
 }
 
-fn view_entry_list_empty(search_is_empty: bool) -> Element<'static, Message> {
-    let empty_box = if search_is_empty {
+fn view_grid_empty(search_is_empty: bool) -> Element<'static, Message> {
+    let inner = if search_is_empty {
         column![
-            text("No entries here yet")
-                .size(14)
-                .font(theme::FONT_SEMIBOLD),
-            text("Add your first encrypted credential to get started.")
-                .size(12)
+            brand_logo(48),
+            text("No items in this view yet")
+                .size(16)
+                .font(theme::FONT_BOLD),
+            text("Click below to store your first encrypted credential or note.")
+                .size(13)
                 .style(theme::muted_text_style),
-            Space::with_height(4),
-            button(text("+ Add Entry").size(12).font(theme::FONT_SEMIBOLD))
+            Space::with_height(6),
+            button(text("+ Add Credential").size(13).font(theme::FONT_SEMIBOLD))
                 .style(theme::primary_button)
                 .on_press(Message::StartNewEntry)
-                .padding([6, 14]),
+                .padding([9, 20]),
         ]
-        .spacing(6)
+        .spacing(8)
         .align_x(Alignment::Center)
     } else {
         column![
-            text("No matching entries")
-                .size(14)
-                .font(theme::FONT_SEMIBOLD),
-            text("Try another keyword or clear the search filter.")
-                .size(12)
+            text("No matching items").size(16).font(theme::FONT_BOLD),
+            text("Try a different search keyword or clear the search filter.")
+                .size(13)
                 .style(theme::muted_text_style),
-            Space::with_height(4),
-            button(text("Clear Search").size(12))
+            Space::with_height(6),
+            button(text("Clear Search").size(13).font(theme::FONT_SEMIBOLD))
                 .style(theme::secondary_button)
                 .on_press(Message::ClearSearch)
-                .padding([6, 12]),
+                .padding([8, 16]),
         ]
-        .spacing(6)
+        .spacing(8)
         .align_x(Alignment::Center)
     };
 
-    container(empty_box)
+    container(inner)
         .width(Length::Fill)
         .center_x(Length::Fill)
-        .padding([36, 12])
+        .padding([48, 16])
         .into()
 }
 
-fn view_entry_list_item(entry: &VaultEntry, selected: bool) -> Element<'_, Message> {
-    let initial = first_initial(entry.title());
+fn view_entry_card(entry: &VaultEntry, selected: bool) -> Element<'_, Message> {
+    let brand_col = theme::brand_color(entry.title(), entry.url());
+    let domain_line = entry
+        .url()
+        .map_or_else(|| entry.title().to_owned(), display_domain);
+    let username_line = if entry.username().is_empty() {
+        entry.category().to_string()
+    } else {
+        entry.username().to_owned()
+    };
 
-    let mut title_row = row![text(entry.title()).size(14).font(theme::FONT_SEMIBOLD)]
-        .spacing(6)
-        .align_y(Alignment::Center);
-
+    let mut top_badges = row![Space::with_width(Length::Fill)].spacing(4);
+    if entry.totp_secret().is_some() {
+        top_badges = top_badges.push(
+            container(text("2FA").size(9).font(theme::FONT_BOLD))
+                .style(theme::muted_pill_style)
+                .padding([2, 6]),
+        );
+    }
     if entry.is_favorite() {
-        title_row = title_row.push(
+        top_badges = top_badges.push(
             text("*")
                 .size(14)
                 .font(theme::FONT_BOLD)
@@ -1507,151 +1659,118 @@ fn view_entry_list_item(entry: &VaultEntry, selected: bool) -> Element<'_, Messa
         );
     }
 
-    let mut badges_row = row![container(text(entry.category().to_string()).size(10))
-        .style(theme::category_badge_style(entry.category()))
-        .padding([2, 7]),]
-    .spacing(4)
-    .align_y(Alignment::Center);
+    let wordmark = container(
+        text(entry.title())
+            .size(21)
+            .font(theme::FONT_BOLD)
+            .color(brand_col),
+    )
+    .width(Length::Fill)
+    .height(74)
+    .center_x(Length::Fill)
+    .center_y(74);
 
-    if entry.totp_secret().is_some() {
-        badges_row = badges_row.push(
-            container(text("2FA").size(9).font(theme::FONT_BOLD))
-                .style(theme::muted_pill_style)
-                .padding([2, 5]),
-        );
-    }
-
-    let username_display = if entry.username().is_empty() {
-        "No username"
-    } else {
-        entry.username()
-    };
-
-    let item_row = row![
-        avatar_box(&initial, entry.title(), 36, 14),
-        column![
-            title_row,
-            text(username_display)
-                .size(12)
-                .style(theme::muted_text_style),
-            badges_row,
-        ]
-        .spacing(3)
-        .width(Length::Fill),
+    let footer = column![
+        text(domain_line).size(13).font(theme::FONT_BOLD),
+        text(username_line).size(11).style(theme::muted_text_style),
     ]
-    .spacing(10)
-    .align_y(Alignment::Center);
+    .spacing(2)
+    .width(Length::Fill);
 
-    button(item_row)
-        .style(theme::entry_item_button(selected))
+    let card_body = column![top_badges, wordmark, footer].spacing(4);
+
+    button(card_body)
+        .style(theme::grid_card_button(selected))
         .on_press(Message::SelectEntry(entry.id()))
         .width(Length::Fill)
-        .padding(10)
+        .padding(14)
         .into()
 }
 
-fn view_right_panel(unlocked: &UnlockedState) -> Element<'_, Message> {
-    let content: Element<'_, Message> = match &unlocked.panel {
-        RightPanel::ViewEntry => view_selected_entry(unlocked),
-        RightPanel::EditForm(form) => view_entry_form(form),
-        RightPanel::Generator(gen_state) => view_generator(gen_state),
-        RightPanel::HealthAudit => view_health_audit(unlocked),
-        RightPanel::ChangeMasterPassword(form) => view_change_password(form),
-    };
-
-    container(content)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .padding(24)
-        .into()
-}
-
-fn view_selected_entry(unlocked: &UnlockedState) -> Element<'_, Message> {
-    let Some(entry) = unlocked
-        .selected_entry
-        .and_then(|id| unlocked.session.vault().get_entry(id))
-    else {
-        return view_empty_detail();
-    };
-
-    let mut card_col = column![
-        view_entry_header(entry),
+fn view_detail_drawer(
+    entry: &VaultEntry,
+    show_password: bool,
+    confirm_delete: bool,
+) -> Element<'_, Message> {
+    let mut drawer_col = column![
+        view_drawer_header(entry),
         horizontal_rule(1).style(theme::subtle_rule),
-        view_entry_credentials(entry, unlocked.show_detail_password),
+        view_entry_credentials(entry, show_password),
     ]
-    .spacing(14);
+    .spacing(12);
 
     if let Some(totp_row) = view_totp_section(entry) {
-        card_col = card_col.push(totp_row);
+        drawer_col = drawer_col.push(totp_row);
     }
-
     if let Some(url_row) = view_entry_url(entry) {
-        card_col = card_col.push(url_row);
+        drawer_col = drawer_col.push(url_row);
     }
-
     if let Some(notes_row) = view_entry_notes(entry) {
-        card_col = card_col.push(notes_row);
+        drawer_col = drawer_col.push(notes_row);
     }
 
     let updated_label = format_unix_timestamp(entry.updated_at());
-    let created_label = format_unix_timestamp(entry.created_at());
-    card_col = card_col
+    drawer_col = drawer_col
         .push(horizontal_rule(1).style(theme::subtle_rule))
         .push(
-            row![
-                text(format!("Updated {updated_label}"))
-                    .size(11)
-                    .style(theme::muted_text_style),
-                Space::with_width(Length::Fill),
-                text(format!("Created {created_label}"))
-                    .size(11)
-                    .style(theme::muted_text_style),
-            ]
-            .align_y(Alignment::Center),
-        );
+            text(format!("Updated {updated_label}"))
+                .size(11)
+                .style(theme::muted_text_style),
+        )
+        .push(view_delete_bar(confirm_delete));
 
-    let main_card = container(card_col)
+    container(scrollable(drawer_col).style(theme::thin_scrollable))
         .style(theme::card_style)
-        .padding(22)
-        .width(Length::Fill);
-
-    let full_detail = column![main_card, view_delete_bar(unlocked.confirm_delete)].spacing(16);
-
-    scrollable(full_detail)
-        .style(theme::thin_scrollable)
+        .width(385)
         .height(Length::Fill)
-        .width(Length::Fill)
+        .padding(20)
         .into()
 }
 
-fn view_empty_detail() -> Element<'static, Message> {
-    let hero = container(
-        column![
-            brand_logo(60),
-            text("No Entry Selected").size(22).font(theme::FONT_BOLD),
-            text("Select an item from the list or create a new encrypted credential.")
-                .size(13)
-                .style(theme::muted_text_style),
-            Space::with_height(8),
-            button(
-                text("+ Create New Entry")
-                    .size(14)
-                    .font(theme::FONT_SEMIBOLD)
-            )
-            .style(theme::primary_button)
-            .on_press(Message::StartNewEntry)
-            .padding([10, 22]),
+fn view_drawer_header(entry: &VaultEntry) -> Element<'_, Message> {
+    let initial = first_initial(entry.title());
+    let fav_label = if entry.is_favorite() {
+        "* Favorited"
+    } else {
+        "Favorite"
+    };
+
+    column![
+        row![
+            avatar_box(&initial, entry.title(), 42, 16),
+            column![
+                text(entry.title()).size(18).font(theme::FONT_BOLD),
+                container(
+                    text(entry.category().to_string())
+                        .size(10)
+                        .font(theme::FONT_SEMIBOLD),
+                )
+                .style(theme::category_badge_style(entry.category()))
+                .padding([2, 8]),
+            ]
+            .spacing(3)
+            .width(Length::Fill),
+            button(text("×").size(16))
+                .style(theme::ghost_button)
+                .on_press(Message::CloseDetail)
+                .padding([3, 9]),
         ]
         .spacing(10)
-        .align_x(Alignment::Center),
-    )
-    .style(theme::elevated_card_style)
-    .padding(36);
-
-    container(hero)
-        .center_x(Length::Fill)
-        .center_y(Length::Fill)
-        .into()
+        .align_y(Alignment::Center),
+        row![
+            button(text(fav_label).size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::favorite_button(entry.is_favorite()))
+                .on_press(Message::ToggleFavorite(entry.id()))
+                .padding([7, 12]),
+            button(text("Edit").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::primary_button)
+                .on_press(Message::StartEditEntry(entry.id()))
+                .padding([7, 16]),
+        ]
+        .spacing(8),
+    ]
+    .spacing(10)
+    .into()
 }
 
 fn view_entry_url(entry: &VaultEntry) -> Option<Element<'_, Message>> {
@@ -1659,27 +1778,27 @@ fn view_entry_url(entry: &VaultEntry) -> Option<Element<'_, Message>> {
     Some(
         container(
             row![
-                column![field_label("WEBSITE"), text(url).size(14)]
+                column![field_label("WEBSITE"), text(url).size(13)]
                     .spacing(3)
                     .width(Length::Fill),
-                button(text("Copy").size(12).font(theme::FONT_SEMIBOLD))
+                button(text("Copy").size(11).font(theme::FONT_SEMIBOLD))
                     .style(theme::secondary_button)
                     .on_press(Message::CopyText {
                         label: "URL",
                         value: url.to_owned(),
                         is_secret: false,
                     })
-                    .padding([7, 12]),
-                button(text("Open").size(12).font(theme::FONT_SEMIBOLD))
+                    .padding([6, 10]),
+                button(text("Open").size(11).font(theme::FONT_SEMIBOLD))
                     .style(theme::secondary_button)
                     .on_press(Message::OpenUrl(url.to_owned()))
-                    .padding([7, 12]),
+                    .padding([6, 10]),
             ]
-            .spacing(8)
+            .spacing(6)
             .align_y(Alignment::Center),
         )
         .style(theme::field_row_style)
-        .padding(14)
+        .padding(12)
         .into(),
     )
 }
@@ -1702,59 +1821,22 @@ fn view_entry_notes(entry: &VaultEntry) -> Option<Element<'_, Message>> {
                         .padding([3, 8]),
                 ]
                 .align_y(Alignment::Center),
-                text(notes.expose()).size(14),
+                text(notes.expose()).size(13),
             ]
             .spacing(6),
         )
         .style(theme::field_row_style)
-        .padding(14)
+        .padding(12)
         .width(Length::Fill)
         .into(),
     )
-}
-
-fn view_entry_header(entry: &VaultEntry) -> Element<'_, Message> {
-    let initial = first_initial(entry.title());
-    let fav_label = if entry.is_favorite() {
-        "* Favorited"
-    } else {
-        "Favorite"
-    };
-
-    row![
-        avatar_box(&initial, entry.title(), 48, 19),
-        column![
-            text(entry.title()).size(22).font(theme::FONT_BOLD),
-            row![container(
-                text(entry.category().to_string())
-                    .size(11)
-                    .font(theme::FONT_SEMIBOLD)
-            )
-            .style(theme::category_badge_style(entry.category()))
-            .padding([3, 9]),]
-            .spacing(6),
-        ]
-        .spacing(4)
-        .width(Length::Fill),
-        button(text(fav_label).size(12).font(theme::FONT_SEMIBOLD))
-            .style(theme::favorite_button(entry.is_favorite()))
-            .on_press(Message::ToggleFavorite(entry.id()))
-            .padding([8, 13]),
-        button(text("Edit").size(12).font(theme::FONT_SEMIBOLD))
-            .style(theme::primary_button)
-            .on_press(Message::StartEditEntry(entry.id()))
-            .padding([8, 16]),
-    ]
-    .spacing(12)
-    .align_y(Alignment::Center)
-    .into()
 }
 
 fn view_entry_credentials(entry: &VaultEntry, show_password: bool) -> Element<'_, Message> {
     let pw_display = if show_password {
         entry.password().expose()
     } else {
-        "••••••••••••••••"
+        "••••••••••••••"
     };
     let show_btn_label = if show_password { "Hide" } else { "Show" };
     let strength = estimate_strength(entry.password().expose());
@@ -1770,61 +1852,57 @@ fn view_entry_credentials(entry: &VaultEntry, show_password: bool) -> Element<'_
                     } else {
                         entry.username()
                     })
-                    .size(15),
+                    .size(14),
                 ]
                 .spacing(3)
                 .width(Length::Fill),
-                button(text("Copy").size(12).font(theme::FONT_SEMIBOLD))
+                button(text("Copy").size(11).font(theme::FONT_SEMIBOLD))
                     .style(theme::secondary_button)
                     .on_press(Message::CopyText {
                         label: "Username",
                         value: entry.username().to_owned(),
                         is_secret: false,
                     })
-                    .padding([7, 13]),
+                    .padding([6, 11]),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
         )
         .style(theme::field_row_style)
-        .padding(14),
+        .padding(12),
         container(
-            row![
-                column![
-                    row![
-                        field_label("PASSWORD"),
-                        container(
-                            text(strength.to_string())
-                                .size(10)
-                                .font(theme::FONT_SEMIBOLD)
-                        )
-                        .style(theme::colored_pill_style(strength_color, strength_tint))
-                        .padding([2, 7]),
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                    text(pw_display).size(15).font(theme::FONT_MONO),
+            column![
+                row![
+                    field_label("PASSWORD"),
+                    container(
+                        text(strength.to_string())
+                            .size(10)
+                            .font(theme::FONT_SEMIBOLD),
+                    )
+                    .style(theme::colored_pill_style(strength_color, strength_tint))
+                    .padding([2, 7]),
+                    Space::with_width(Length::Fill),
+                    button(text(show_btn_label).size(11).font(theme::FONT_SEMIBOLD))
+                        .style(theme::secondary_button)
+                        .on_press(Message::ToggleDetailPassword)
+                        .padding([5, 10]),
+                    button(text("Copy").size(11).font(theme::FONT_SEMIBOLD))
+                        .style(theme::primary_button)
+                        .on_press(Message::CopyText {
+                            label: "Password",
+                            value: entry.password().expose().to_owned(),
+                            is_secret: true,
+                        })
+                        .padding([5, 11]),
                 ]
-                .spacing(4)
-                .width(Length::Fill),
-                button(text(show_btn_label).size(12).font(theme::FONT_SEMIBOLD))
-                    .style(theme::secondary_button)
-                    .on_press(Message::ToggleDetailPassword)
-                    .padding([7, 13]),
-                button(text("Copy").size(12).font(theme::FONT_SEMIBOLD))
-                    .style(theme::primary_button)
-                    .on_press(Message::CopyText {
-                        label: "Password",
-                        value: entry.password().expose().to_owned(),
-                        is_secret: true,
-                    })
-                    .padding([7, 14]),
+                .spacing(6)
+                .align_y(Alignment::Center),
+                text(pw_display).size(14).font(theme::FONT_MONO),
             ]
-            .spacing(8)
-            .align_y(Alignment::Center),
+            .spacing(6),
         )
         .style(theme::field_row_style)
-        .padding(14),
+        .padding(12),
     ]
     .spacing(10)
     .into()
@@ -1833,32 +1911,27 @@ fn view_entry_credentials(entry: &VaultEntry, show_password: bool) -> Element<'_
 fn view_delete_bar(confirm_delete: bool) -> Element<'static, Message> {
     if confirm_delete {
         container(
-            row![
-                column![
-                    text("Delete this entry permanently?")
-                        .size(13)
-                        .font(theme::FONT_BOLD)
-                        .style(theme::danger_text_style),
-                    text("This removes the credential and re-encrypts the vault immediately.")
-                        .size(11)
-                        .style(theme::muted_text_style),
+            column![
+                text("Delete this entry permanently?")
+                    .size(13)
+                    .font(theme::FONT_BOLD)
+                    .style(theme::danger_text_style),
+                row![
+                    button(text("Cancel").size(12).font(theme::FONT_SEMIBOLD))
+                        .style(theme::secondary_button)
+                        .on_press(Message::CancelDeleteEntry)
+                        .padding([6, 12]),
+                    button(text("Yes, Delete").size(12).font(theme::FONT_SEMIBOLD))
+                        .style(theme::danger_button)
+                        .on_press(Message::ConfirmDeleteEntry)
+                        .padding([6, 12]),
                 ]
-                .spacing(2),
-                Space::with_width(Length::Fill),
-                button(text("Cancel").size(12).font(theme::FONT_SEMIBOLD))
-                    .style(theme::secondary_button)
-                    .on_press(Message::CancelDeleteEntry)
-                    .padding([7, 14]),
-                button(text("Yes, Delete").size(12).font(theme::FONT_SEMIBOLD))
-                    .style(theme::danger_button)
-                    .on_press(Message::ConfirmDeleteEntry)
-                    .padding([7, 14]),
+                .spacing(8),
             ]
-            .spacing(10)
-            .align_y(Alignment::Center),
+            .spacing(8),
         )
         .style(theme::warning_bar_style)
-        .padding(14)
+        .padding(12)
         .width(Length::Fill)
         .into()
     } else {
@@ -1867,7 +1940,7 @@ fn view_delete_bar(confirm_delete: bool) -> Element<'static, Message> {
             button(text("Delete Entry").size(12).font(theme::FONT_SEMIBOLD))
                 .style(theme::danger_subtle_button)
                 .on_press(Message::RequestDeleteEntry)
-                .padding([8, 16]),
+                .padding([7, 14]),
         ]
         .into()
     }
@@ -1875,26 +1948,24 @@ fn view_delete_bar(confirm_delete: bool) -> Element<'static, Message> {
 
 fn view_entry_form(form: &EntryForm) -> Element<'_, Message> {
     let heading = if form.editing_id.is_some() {
-        "Edit Entry"
+        "Edit Credential"
     } else {
         "New Credential Entry"
     };
-    let subtitle = if form.editing_id.is_some() {
-        "Update credential details. Saving will re-encrypt the vault with a fresh nonce."
-    } else {
-        "Store a new encrypted login, financial credential, or secure note."
-    };
 
     let form_col = column![
-        column![
-            text(heading).size(22).font(theme::FONT_BOLD),
-            text(subtitle).size(12).style(theme::muted_text_style),
-        ]
-        .spacing(3),
+        row![
+            button(text("< Back to Vault").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::ghost_button)
+                .on_press(Message::CancelForm)
+                .padding([6, 10]),
+            Space::with_width(Length::Fill),
+        ],
+        text(heading).size(22).font(theme::FONT_BOLD),
         horizontal_rule(1).style(theme::subtle_rule),
         column![
             field_label("TITLE *"),
-            text_input("e.g. GitHub, Stripe, AWS Console", &form.title)
+            text_input("e.g. Figma, Webflow, GitHub", &form.title)
                 .style(theme::styled_input)
                 .on_input(Message::FormTitleChanged)
                 .padding(10),
@@ -1941,8 +2012,8 @@ fn view_entry_form(form: &EntryForm) -> Element<'_, Message> {
         ]
         .spacing(10),
     ]
-    .spacing(14)
-    .max_width(580);
+    .spacing(12)
+    .max_width(600);
 
     scrollable(
         container(form_col)
@@ -2029,6 +2100,13 @@ fn view_generator(gen_state: &GeneratorState) -> Element<'_, Message> {
     let len_f32 = gen_state.config.length as f32;
 
     let gen_col = column![
+        row![
+            button(text("< Back to Vault").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::ghost_button)
+                .on_press(Message::CancelForm)
+                .padding([6, 10]),
+            Space::with_width(Length::Fill),
+        ],
         column![
             text("Password Generator").size(22).font(theme::FONT_BOLD),
             text("Cryptographically secure passwords generated via OS CSPRNG.")
@@ -2038,31 +2116,28 @@ fn view_generator(gen_state: &GeneratorState) -> Element<'_, Message> {
         .spacing(3),
         horizontal_rule(1).style(theme::subtle_rule),
         container(
-            row![text(preview)
+            text(preview)
                 .size(18)
                 .font(theme::FONT_MONO_BOLD)
-                .width(Length::Fill),]
-            .align_y(Alignment::Center),
+                .width(Length::Fill),
         )
         .style(theme::code_display_style)
         .padding(16)
         .width(Length::Fill),
         view_strength_meter(preview),
-        Space::with_height(4),
         row![
             field_label("PASSWORD LENGTH"),
             Space::with_width(Length::Fill),
             container(
                 text(format!("{} chars", gen_state.config.length))
                     .size(11)
-                    .font(theme::FONT_SEMIBOLD)
+                    .font(theme::FONT_SEMIBOLD),
             )
             .style(theme::pill_badge_style)
             .padding([3, 9]),
         ]
         .align_y(Alignment::Center),
         slider(8.0..=64.0, len_f32, Message::GenLengthChanged).style(theme::styled_slider),
-        Space::with_height(4),
         view_generator_options(&gen_state.config),
         horizontal_rule(1).style(theme::subtle_rule),
         row![
@@ -2082,7 +2157,7 @@ fn view_generator(gen_state: &GeneratorState) -> Element<'_, Message> {
         .spacing(10),
     ]
     .spacing(12)
-    .max_width(560);
+    .max_width(580);
 
     scrollable(
         container(gen_col)
@@ -2138,8 +2213,15 @@ fn view_change_password(form: &ChangePasswordForm) -> Element<'_, Message> {
     let mismatch = !form.confirm.is_empty() && form.new_password != form.confirm;
 
     let mut col = column![
+        row![
+            button(text("< Back to Vault").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::ghost_button)
+                .on_press(Message::CancelForm)
+                .padding([6, 10]),
+            Space::with_width(Length::Fill),
+        ],
         column![
-            text("Rotate Master Password")
+            text("Vault Security & Master Password")
                 .size(22)
                 .font(theme::FONT_BOLD),
             text("Generates a new Argon2id salt, derives a fresh 256-bit key, and atomically re-encrypts the vault.")
@@ -2178,7 +2260,7 @@ fn view_change_password(form: &ChangePasswordForm) -> Element<'_, Message> {
         .spacing(5),
     ]
     .spacing(12)
-    .max_width(520);
+    .max_width(540);
 
     if mismatch {
         col = col.push(
@@ -2211,7 +2293,7 @@ fn view_change_password(form: &ChangePasswordForm) -> Element<'_, Message> {
                 button(
                     text("Update Master Password")
                         .size(13)
-                        .font(theme::FONT_SEMIBOLD)
+                        .font(theme::FONT_SEMIBOLD),
                 )
                 .style(theme::primary_button)
                 .on_press(Message::SubmitChangeMasterPassword)
@@ -2263,7 +2345,7 @@ fn view_totp_section(entry: &VaultEntry) -> Option<Element<'_, Message>> {
             let bar_color = if totp.remaining_seconds <= 5 {
                 iced::Color::from_rgb(0.94, 0.27, 0.27)
             } else {
-                iced::Color::from_rgb(0.27, 0.58, 0.97)
+                iced::Color::from_rgb(0.95, 0.36, 0.33)
             };
             let formatted_code = match (totp.code.get(..3), totp.code.get(3..)) {
                 (Some(a), Some(b)) => format!("{a} {b}"),
@@ -2275,40 +2357,40 @@ fn view_totp_section(entry: &VaultEntry) -> Option<Element<'_, Message>> {
                         row![
                             column![
                                 field_label("2FA / TOTP CODE"),
-                                text(formatted_code).size(24).font(theme::FONT_MONO_BOLD),
+                                text(formatted_code).size(22).font(theme::FONT_MONO_BOLD),
                             ]
                             .spacing(3),
                             Space::with_width(Length::Fill),
                             container(
-                                text(format!("{}s left", totp.remaining_seconds))
+                                text(format!("{}s", totp.remaining_seconds))
                                     .size(11)
-                                    .font(theme::FONT_SEMIBOLD)
+                                    .font(theme::FONT_SEMIBOLD),
                             )
                             .style(if totp.remaining_seconds <= 5 {
                                 theme::warning_pill_style
                             } else {
                                 theme::muted_pill_style
                             })
-                            .padding([4, 9]),
-                            button(text("Copy 2FA").size(12).font(theme::FONT_SEMIBOLD))
+                            .padding([4, 8]),
+                            button(text("Copy").size(11).font(theme::FONT_SEMIBOLD))
                                 .style(theme::secondary_button)
                                 .on_press(Message::CopyText {
                                     label: "2FA Code",
                                     value: totp.code,
                                     is_secret: true,
                                 })
-                                .padding([7, 13]),
+                                .padding([6, 11]),
                         ]
-                        .spacing(10)
+                        .spacing(8)
                         .align_y(Alignment::Center),
                         progress_bar(0.0..=30.0, rem)
                             .style(theme::colored_bar(bar_color))
                             .height(5),
                     ]
-                    .spacing(10),
+                    .spacing(8),
                 )
                 .style(theme::field_row_style)
-                .padding(14)
+                .padding(12)
                 .into(),
             )
         }
@@ -2358,6 +2440,13 @@ fn view_health_audit(unlocked: &UnlockedState) -> Element<'_, Message> {
     .spacing(12);
 
     let audit_col = column![
+        row![
+            button(text("< Back to Vault").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::ghost_button)
+                .on_press(Message::CancelForm)
+                .padding([6, 10]),
+            Space::with_width(Length::Fill),
+        ],
         row![
             column![
                 text("Security & Password Health")
@@ -2550,17 +2639,6 @@ fn stat_card(label: &str, value: String, accent: Option<iced::Color>) -> Element
         .into()
 }
 
-fn section_header(label: &str) -> Element<'_, Message> {
-    container(
-        text(label)
-            .size(10)
-            .font(theme::FONT_BOLD)
-            .style(theme::muted_text_style),
-    )
-    .padding([4, 6])
-    .into()
-}
-
 fn field_label(label: &str) -> Element<'_, Message> {
     text(label)
         .size(10)
@@ -2601,6 +2679,20 @@ fn first_initial(title: &str) -> String {
         .to_string()
 }
 
+fn display_domain(url: &str) -> String {
+    let stripped = url
+        .trim()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_start_matches("www.");
+    stripped
+        .split('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(url)
+        .to_owned()
+}
+
 fn map_shortcut(key: &Key, modifiers: Modifiers) -> Option<Message> {
     if modifiers.command() {
         if let Key::Character(c) = key.as_ref() {
@@ -2631,7 +2723,6 @@ fn format_unix_timestamp(ts: u64) -> String {
 
     #[allow(clippy::cast_possible_wrap)]
     let days = (ts / 86_400) as i64;
-    // Howard Hinnant's civil-from-days algorithm (Gregorian calendar).
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = (z - era * 146_097).unsigned_abs();

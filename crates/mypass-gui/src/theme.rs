@@ -1,4 +1,4 @@
-//! Modern visual styling, typography constants, and semantic color palette for `MyPass`.
+//! Airy coral-accented visual styling, typography, and semantic palette for `MyPass`.
 
 use iced::font::{Family, Weight};
 use iced::widget::{
@@ -8,7 +8,7 @@ use iced::widget::{
 use iced::{Border, Color, Font, Theme};
 use mypass_core::{Category, PasswordStrength};
 
-/// Bold sans-serif font for headings and titles.
+/// Bold sans-serif font for headings, brand wordmarks, and titles.
 pub const FONT_BOLD: Font = Font {
     weight: Weight::Bold,
     ..Font::DEFAULT
@@ -38,7 +38,6 @@ pub const FONT_MONO_BOLD: Font = Font {
 pub struct Palette {
     pub app_bg: Color,
     pub sidebar_bg: Color,
-    pub list_bg: Color,
     pub card_bg: Color,
     pub field_bg: Color,
     pub card_border: Color,
@@ -67,42 +66,40 @@ impl Palette {
     pub fn from_theme(theme: &Theme) -> Self {
         if matches!(theme, Theme::Dark) {
             Self {
-                app_bg: Color::from_rgb8(10, 14, 22),
-                sidebar_bg: Color::from_rgb8(14, 19, 29),
-                list_bg: Color::from_rgb8(17, 23, 35),
-                card_bg: Color::from_rgb8(23, 30, 44),
-                field_bg: Color::from_rgb8(15, 20, 31),
-                card_border: Color::from_rgb8(39, 49, 69),
-                subtle_border: Color::from_rgb8(31, 40, 56),
-                accent: Color::from_rgb8(68, 147, 248),
-                accent_hover: Color::from_rgb8(47, 129, 247),
-                accent_soft: Color::from_rgba8(68, 147, 248, 0.16),
+                app_bg: Color::from_rgb8(12, 17, 29),
+                sidebar_bg: Color::from_rgb8(17, 24, 39),
+                card_bg: Color::from_rgb8(23, 32, 51),
+                field_bg: Color::from_rgb8(30, 41, 59),
+                card_border: Color::from_rgb8(42, 54, 78),
+                subtle_border: Color::from_rgb8(31, 41, 61),
+                accent: Color::from_rgb8(242, 92, 84),
+                accent_hover: Color::from_rgb8(224, 74, 66),
+                accent_soft: Color::from_rgba8(242, 92, 84, 0.16),
                 success: Color::from_rgb8(46, 204, 113),
-                success_soft: Color::from_rgba8(46, 204, 113, 0.15),
+                success_soft: Color::from_rgba8(46, 204, 113, 0.16),
                 warning: Color::from_rgb8(245, 166, 35),
                 warning_soft: Color::from_rgba8(245, 166, 35, 0.16),
                 danger: Color::from_rgb8(239, 68, 68),
                 danger_hover: Color::from_rgb8(220, 38, 38),
-                danger_soft: Color::from_rgba8(239, 68, 68, 0.14),
+                danger_soft: Color::from_rgba8(239, 68, 68, 0.15),
                 favorite: Color::from_rgb8(251, 191, 36),
                 favorite_soft: Color::from_rgba8(251, 191, 36, 0.16),
-                selected_bg: Color::from_rgb8(28, 45, 76),
-                hover_bg: Color::from_rgb8(30, 39, 57),
+                selected_bg: Color::from_rgba8(242, 92, 84, 0.13),
+                hover_bg: Color::from_rgb8(31, 41, 61),
                 text: Color::from_rgb8(241, 245, 249),
                 muted_text: Color::from_rgb8(148, 163, 184),
             }
         } else {
             Self {
-                app_bg: Color::from_rgb8(241, 245, 249),
-                sidebar_bg: Color::from_rgb8(248, 250, 252),
-                list_bg: Color::from_rgb8(244, 247, 251),
+                app_bg: Color::from_rgb8(238, 242, 247),
+                sidebar_bg: Color::WHITE,
                 card_bg: Color::WHITE,
-                field_bg: Color::from_rgb8(248, 250, 252),
-                card_border: Color::from_rgb8(219, 227, 238),
-                subtle_border: Color::from_rgb8(229, 235, 243),
-                accent: Color::from_rgb8(37, 99, 235),
-                accent_hover: Color::from_rgb8(29, 78, 216),
-                accent_soft: Color::from_rgba8(37, 99, 235, 0.11),
+                field_bg: Color::from_rgb8(243, 245, 249),
+                card_border: Color::from_rgb8(226, 232, 240),
+                subtle_border: Color::from_rgb8(235, 239, 246),
+                accent: Color::from_rgb8(242, 92, 84),
+                accent_hover: Color::from_rgb8(224, 74, 66),
+                accent_soft: Color::from_rgba8(242, 92, 84, 0.12),
                 success: Color::from_rgb8(22, 163, 74),
                 success_soft: Color::from_rgba8(22, 163, 74, 0.12),
                 warning: Color::from_rgb8(217, 119, 6),
@@ -112,10 +109,10 @@ impl Palette {
                 danger_soft: Color::from_rgba8(220, 38, 38, 0.10),
                 favorite: Color::from_rgb8(217, 119, 6),
                 favorite_soft: Color::from_rgba8(245, 158, 11, 0.14),
-                selected_bg: Color::from_rgb8(224, 236, 255),
-                hover_bg: Color::from_rgb8(233, 239, 247),
-                text: Color::from_rgb8(15, 23, 42),
-                muted_text: Color::from_rgb8(100, 116, 139),
+                selected_bg: Color::from_rgba8(242, 92, 84, 0.08),
+                hover_bg: Color::from_rgb8(241, 245, 249),
+                text: Color::from_rgb8(30, 41, 59),
+                muted_text: Color::from_rgb8(116, 128, 146),
             }
         }
     }
@@ -132,9 +129,9 @@ pub fn app_bg_style(theme: &Theme) -> container::Style {
     }
 }
 
-/// Top header bar style (uses an explicit divider below to prevent double borders).
+/// Slim left icon-rail style.
 #[must_use]
-pub fn top_bar_style(theme: &Theme) -> container::Style {
+pub fn rail_style(theme: &Theme) -> container::Style {
     let p = Palette::from_theme(theme);
     container::Style {
         background: Some(p.sidebar_bg.into()),
@@ -143,29 +140,23 @@ pub fn top_bar_style(theme: &Theme) -> container::Style {
     }
 }
 
-/// Sidebar container style.
+/// Pure white/elevated rounded search bar wrapper.
 #[must_use]
-pub fn sidebar_style(theme: &Theme) -> container::Style {
+pub fn search_box_style(theme: &Theme) -> container::Style {
     let p = Palette::from_theme(theme);
     container::Style {
-        background: Some(p.sidebar_bg.into()),
+        background: Some(p.card_bg.into()),
         text_color: Some(p.text),
+        border: Border {
+            color: p.card_border,
+            width: 1.0,
+            radius: 10.0.into(),
+        },
         ..Default::default()
     }
 }
 
-/// Middle entry-list pane style.
-#[must_use]
-pub fn list_pane_style(theme: &Theme) -> container::Style {
-    let p = Palette::from_theme(theme);
-    container::Style {
-        background: Some(p.list_bg.into()),
-        text_color: Some(p.text),
-        ..Default::default()
-    }
-}
-
-/// Elevated rounded card container style (no `Shadow` to avoid `tiny-skia` artifacts).
+/// Main rounded card / dashboard panel container (no `Shadow` to avoid `tiny-skia` artifacts).
 #[must_use]
 pub fn card_style(theme: &Theme) -> container::Style {
     let p = Palette::from_theme(theme);
@@ -175,7 +166,7 @@ pub fn card_style(theme: &Theme) -> container::Style {
         border: Border {
             color: p.card_border,
             width: 1.0,
-            radius: 16.0.into(),
+            radius: 14.0.into(),
         },
         ..Default::default()
     }
@@ -191,13 +182,27 @@ pub fn elevated_card_style(theme: &Theme) -> container::Style {
         border: Border {
             color: p.card_border,
             width: 1.2,
-            radius: 20.0.into(),
+            radius: 18.0.into(),
         },
         ..Default::default()
     }
 }
 
-/// Subtle inset container for individual credential field rows & stat tiles.
+/// Soft circular halo behind the welcome banner emblem.
+#[must_use]
+pub fn welcome_circle_style(theme: &Theme) -> container::Style {
+    let p = Palette::from_theme(theme);
+    container::Style {
+        background: Some(p.field_bg.into()),
+        border: Border {
+            radius: 999.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// Subtle inset container for credential field rows & stat tiles.
 #[must_use]
 pub fn field_row_style(theme: &Theme) -> container::Style {
     let p = Palette::from_theme(theme);
@@ -207,7 +212,7 @@ pub fn field_row_style(theme: &Theme) -> container::Style {
         border: Border {
             color: p.subtle_border,
             width: 1.0,
-            radius: 12.0.into(),
+            radius: 11.0.into(),
         },
         ..Default::default()
     }
@@ -239,7 +244,7 @@ pub fn warning_bar_style(theme: &Theme) -> container::Style {
         border: Border {
             color: p.danger,
             width: 1.0,
-            radius: 12.0.into(),
+            radius: 11.0.into(),
         },
         ..Default::default()
     }
@@ -287,7 +292,7 @@ pub fn pill_badge_style(theme: &Theme) -> container::Style {
 pub fn muted_pill_style(theme: &Theme) -> container::Style {
     let p = Palette::from_theme(theme);
     container::Style {
-        background: Some(p.hover_bg.into()),
+        background: Some(p.field_bg.into()),
         text_color: Some(p.muted_text),
         border: Border {
             radius: 999.0.into(),
@@ -297,7 +302,7 @@ pub fn muted_pill_style(theme: &Theme) -> container::Style {
     }
 }
 
-/// Semantic warning pill badge (e.g., low auto-lock time or active clipboard countdown).
+/// Semantic warning pill badge.
 #[must_use]
 pub fn warning_pill_style(theme: &Theme) -> container::Style {
     let p = Palette::from_theme(theme);
@@ -329,26 +334,27 @@ pub fn colored_pill_style(fg: Color, bg: Color) -> impl Fn(&Theme) -> container:
 pub fn category_badge_style(category: Category) -> impl Fn(&Theme) -> container::Style {
     move |theme| {
         let is_dark = matches!(theme, Theme::Dark);
+        let alpha = if is_dark { 0.16 } else { 0.11 };
         let (fg, bg) = match category {
             Category::Login => (
-                Color::from_rgb8(68, 147, 248),
-                Color::from_rgba8(68, 147, 248, if is_dark { 0.16 } else { 0.12 }),
+                Color::from_rgb8(59, 130, 246),
+                Color::from_rgba8(59, 130, 246, alpha),
             ),
             Category::Finance => (
                 Color::from_rgb8(16, 185, 129),
-                Color::from_rgba8(16, 185, 129, if is_dark { 0.16 } else { 0.12 }),
+                Color::from_rgba8(16, 185, 129, alpha),
             ),
             Category::Work => (
                 Color::from_rgb8(139, 92, 246),
-                Color::from_rgba8(139, 92, 246, if is_dark { 0.16 } else { 0.12 }),
+                Color::from_rgba8(139, 92, 246, alpha),
             ),
             Category::Personal => (
-                Color::from_rgb8(236, 72, 153),
-                Color::from_rgba8(236, 72, 153, if is_dark { 0.16 } else { 0.12 }),
+                Color::from_rgb8(242, 92, 84),
+                Color::from_rgba8(242, 92, 84, alpha),
             ),
             Category::Notes => (
                 Color::from_rgb8(245, 158, 11),
-                Color::from_rgba8(245, 158, 11, if is_dark { 0.16 } else { 0.12 }),
+                Color::from_rgba8(245, 158, 11, alpha),
             ),
         };
         container::Style {
@@ -363,49 +369,71 @@ pub fn category_badge_style(category: Category) -> impl Fn(&Theme) -> container:
     }
 }
 
-/// Sidebar item count badge style.
-pub fn count_badge_style(active: bool) -> impl Fn(&Theme) -> container::Style {
-    move |theme| {
-        let p = Palette::from_theme(theme);
-        let (bg, fg) = if active {
-            (p.accent_soft, p.accent)
-        } else {
-            (p.hover_bg, p.muted_text)
-        };
-        container::Style {
-            background: Some(bg.into()),
-            text_color: Some(fg),
-            border: Border {
-                radius: 999.0.into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        }
+/// Returns a signature brand color for well-known services or a curated hash color.
+#[must_use]
+pub fn brand_color(title: &str, url: Option<&str>) -> Color {
+    let hay = format!(
+        "{} {}",
+        title.to_ascii_lowercase(),
+        url.unwrap_or_default().to_ascii_lowercase()
+    );
+    if hay.contains("youtube") {
+        Color::from_rgb8(229, 45, 39)
+    } else if hay.contains("spotify") {
+        Color::from_rgb8(29, 185, 84)
+    } else if hay.contains("zoom") {
+        Color::from_rgb8(45, 140, 255)
+    } else if hay.contains("webflow") {
+        Color::from_rgb8(67, 83, 255)
+    } else if hay.contains("figma") {
+        Color::from_rgb8(162, 89, 255)
+    } else if hay.contains("quickbooks") || hay.contains("intuit") {
+        Color::from_rgb8(44, 160, 28)
+    } else if hay.contains("dribbble") {
+        Color::from_rgb8(234, 76, 137)
+    } else if hay.contains("vimeo") {
+        Color::from_rgb8(26, 183, 234)
+    } else if hay.contains("google") || hay.contains("gmail") || hay.contains("g suite") {
+        Color::from_rgb8(66, 133, 244)
+    } else if hay.contains("github") {
+        Color::from_rgb8(51, 65, 85)
+    } else if hay.contains("netflix") {
+        Color::from_rgb8(229, 9, 20)
+    } else if hay.contains("stripe") {
+        Color::from_rgb8(99, 91, 255)
+    } else if hay.contains("discord") {
+        Color::from_rgb8(88, 101, 242)
+    } else if hay.contains("aws") || hay.contains("amazon") {
+        Color::from_rgb8(255, 153, 0)
+    } else if hay.contains("slack") {
+        Color::from_rgb8(74, 21, 75)
+    } else {
+        const CURATED: [Color; 6] = [
+            Color::from_rgb(0.26, 0.33, 1.00),
+            Color::from_rgb(0.95, 0.36, 0.33),
+            Color::from_rgb(0.06, 0.73, 0.51),
+            Color::from_rgb(0.55, 0.36, 0.96),
+            Color::from_rgb(0.05, 0.65, 0.91),
+            Color::from_rgb(0.92, 0.35, 0.05),
+        ];
+        let hash = title
+            .bytes()
+            .fold(0_usize, |acc, b| acc.wrapping_add(b as usize));
+        CURATED
+            .get(hash % CURATED.len())
+            .copied()
+            .unwrap_or(CURATED[0])
     }
 }
 
 /// Colored rounded initial badge for an entry title.
 #[must_use]
 pub fn avatar_badge_style(title: &str) -> container::Style {
-    const COLORS: [Color; 6] = [
-        Color::from_rgb(0.22, 0.54, 0.98),
-        Color::from_rgb(0.06, 0.72, 0.51),
-        Color::from_rgb(0.55, 0.36, 0.96),
-        Color::from_rgb(0.92, 0.55, 0.08),
-        Color::from_rgb(0.91, 0.28, 0.58),
-        Color::from_rgb(0.08, 0.72, 0.65),
-    ];
-    let hash = title
-        .bytes()
-        .fold(0_usize, |acc, b| acc.wrapping_add(b as usize));
-    let color = COLORS
-        .get(hash % COLORS.len())
-        .copied()
-        .unwrap_or(COLORS[0]);
+    let color = brand_color(title, None);
     container::Style {
         background: Some(color.into()),
         border: Border {
-            radius: 11.0.into(),
+            radius: 10.0.into(),
             ..Default::default()
         },
         text_color: Some(Color::WHITE),
@@ -421,7 +449,7 @@ pub fn muted_text_style(theme: &Theme) -> text::Style {
     }
 }
 
-/// Accent text style.
+/// Accent coral-red text style.
 #[must_use]
 pub fn accent_text_style(theme: &Theme) -> text::Style {
     text::Style {
@@ -429,7 +457,7 @@ pub fn accent_text_style(theme: &Theme) -> text::Style {
     }
 }
 
-/// Favorite star text style.
+/// Favorite gold text style.
 #[must_use]
 pub fn favorite_text_style(theme: &Theme) -> text::Style {
     text::Style {
@@ -476,7 +504,21 @@ pub fn styled_input(theme: &Theme, status: text_input::Status) -> text_input::St
         icon: p.muted_text,
         placeholder: p.muted_text,
         value: p.text,
-        selection: p.selected_bg,
+        selection: p.accent_soft,
+    }
+}
+
+/// Borderless input used inside [`search_box_style`].
+#[must_use]
+pub fn borderless_input(theme: &Theme, _status: text_input::Status) -> text_input::Style {
+    let p = Palette::from_theme(theme);
+    text_input::Style {
+        background: Color::TRANSPARENT.into(),
+        border: Border::default(),
+        icon: p.muted_text,
+        placeholder: p.muted_text,
+        value: p.text,
+        selection: p.accent_soft,
     }
 }
 
@@ -565,7 +607,7 @@ pub fn styled_pick_list(theme: &Theme, status: pick_list::Status) -> pick_list::
     }
 }
 
-/// Primary accent button style.
+/// Primary coral-red CTA button style.
 #[must_use]
 pub fn primary_button(theme: &Theme, status: button::Status) -> button::Style {
     let p = Palette::from_theme(theme);
@@ -577,7 +619,7 @@ pub fn primary_button(theme: &Theme, status: button::Status) -> button::Style {
         background: Some(bg.into()),
         text_color: Color::WHITE,
         border: Border {
-            radius: 10.0.into(),
+            radius: 9.0.into(),
             ..Default::default()
         },
         ..Default::default()
@@ -596,7 +638,7 @@ pub fn danger_button(theme: &Theme, status: button::Status) -> button::Style {
         background: Some(bg.into()),
         text_color: Color::WHITE,
         border: Border {
-            radius: 10.0.into(),
+            radius: 9.0.into(),
             ..Default::default()
         },
         ..Default::default()
@@ -618,33 +660,33 @@ pub fn danger_subtle_button(theme: &Theme, status: button::Status) -> button::St
                 Color::TRANSPARENT
             },
             width: 1.0,
-            radius: 10.0.into(),
+            radius: 9.0.into(),
         },
         ..Default::default()
     }
 }
 
-/// Subtle secondary button style.
+/// Soft cool-gray secondary button style (like "Maybe Later" / "Sort By").
 #[must_use]
 pub fn secondary_button(theme: &Theme, status: button::Status) -> button::Style {
     let p = Palette::from_theme(theme);
     let bg = match status {
-        button::Status::Hovered | button::Status::Pressed => p.hover_bg,
+        button::Status::Hovered | button::Status::Pressed => p.card_border,
         _ => p.field_bg,
     };
     button::Style {
         background: Some(bg.into()),
         text_color: p.text,
         border: Border {
-            color: p.card_border,
+            color: p.subtle_border,
             width: 1.0,
-            radius: 10.0.into(),
+            radius: 9.0.into(),
         },
         ..Default::default()
     }
 }
 
-/// Transparent ghost button for inline icon/clear/dismiss controls.
+/// Transparent ghost button for inline close/clear controls.
 #[must_use]
 pub fn ghost_button(theme: &Theme, status: button::Status) -> button::Style {
     let p = Palette::from_theme(theme);
@@ -668,7 +710,7 @@ pub fn favorite_button(is_favorite: bool) -> impl Fn(&Theme, button::Status) -> 
         let bg = if is_favorite {
             p.favorite_soft
         } else if hovered {
-            p.hover_bg
+            p.card_border
         } else {
             p.field_bg
         };
@@ -679,17 +721,40 @@ pub fn favorite_button(is_favorite: bool) -> impl Fn(&Theme, button::Status) -> 
                 color: if is_favorite {
                     p.favorite
                 } else {
-                    p.card_border
+                    p.subtle_border
                 },
                 width: 1.0,
-                radius: 10.0.into(),
+                radius: 9.0.into(),
             },
             ..Default::default()
         }
     }
 }
 
-/// Sidebar navigation item button style.
+/// Slim left icon-rail navigation button style.
+pub fn rail_nav_button(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let p = Palette::from_theme(theme);
+        let bg = if active {
+            Some(p.selected_bg.into())
+        } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+            Some(p.hover_bg.into())
+        } else {
+            None
+        };
+        button::Style {
+            background: bg,
+            text_color: if active { p.accent } else { p.muted_text },
+            border: Border {
+                radius: 10.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+}
+
+/// Recent-vault list button style on the lock screen.
 pub fn nav_button(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme, status| {
         let p = Palette::from_theme(theme);
@@ -717,24 +782,24 @@ pub fn nav_button(active: bool) -> impl Fn(&Theme, button::Status) -> button::St
     }
 }
 
-/// Entry list item button style.
-pub fn entry_item_button(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+/// Clean brand card tile button in the 3-column vault dashboard grid.
+pub fn grid_card_button(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme, status| {
         let p = Palette::from_theme(theme);
-        let bg = if selected {
-            p.selected_bg
-        } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-            p.hover_bg
-        } else {
-            p.card_bg
-        };
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
-            background: Some(bg.into()),
+            background: Some(p.card_bg.into()),
             text_color: p.text,
             border: Border {
-                color: if selected { p.accent } else { p.subtle_border },
-                width: if selected { 1.5 } else { 1.0 },
-                radius: 12.0.into(),
+                color: if selected {
+                    p.accent
+                } else if hovered {
+                    p.muted_text
+                } else {
+                    p.card_border
+                },
+                width: if selected { 1.8 } else { 1.0 },
+                radius: 13.0.into(),
             },
             ..Default::default()
         }

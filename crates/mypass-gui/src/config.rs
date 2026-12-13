@@ -15,6 +15,13 @@ pub struct AppConfig {
     pub recent_vaults: Vec<PathBuf>,
     /// Whether dark theme is active.
     pub dark_mode: bool,
+    /// Whether the dashboard welcome hero banner is visible.
+    #[serde(default = "default_true")]
+    pub show_welcome_banner: bool,
+}
+
+const fn default_true() -> bool {
+    true
 }
 
 impl Default for AppConfig {
@@ -23,7 +30,8 @@ impl Default for AppConfig {
         Self {
             last_vault_path: default_vault.clone(),
             recent_vaults: vec![default_vault],
-            dark_mode: true,
+            dark_mode: false,
+            show_welcome_banner: true,
         }
     }
 }

@@ -3,6 +3,7 @@
 
 mod app;
 mod config;
+mod icons;
 mod logo;
 mod theme;
 

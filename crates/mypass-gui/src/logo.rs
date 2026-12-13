@@ -37,24 +37,24 @@ impl<Message> canvas::Program<Message> for LogoProgram {
         let s = bounds.width.min(bounds.height);
         let radius = s * 0.22;
 
-        // 1. Rounded squircle background with deep-navy -> electric-blue gradient.
+        // 1. Rounded squircle background with vibrant coral-red gradient.
         let bg_path = rounded_rect_path(Point::ORIGIN, Size::new(s, s), radius);
         let bg_gradient = gradient::Linear::new(Point::new(0.0, s), Point::new(s, 0.0))
-            .add_stop(0.0, Color::from_rgb8(11, 21, 56))
-            .add_stop(0.55, Color::from_rgb8(29, 78, 216))
-            .add_stop(1.0, Color::from_rgb8(56, 189, 248));
+            .add_stop(0.0, Color::from_rgb8(217, 56, 58))
+            .add_stop(0.55, Color::from_rgb8(242, 92, 84))
+            .add_stop(1.0, Color::from_rgb8(255, 126, 107));
         frame.fill(&bg_path, bg_gradient);
 
         // 2. Outer crisp white security shield.
         let outer_shield = shield_path(s, 0.0);
         frame.fill(&outer_shield, Color::WHITE);
 
-        // 3. Subtle ice-cyan inner bevel accent on the shield.
+        // 3. Subtle warm-rose inner bevel accent on the shield.
         let bevel_shield = shield_path(s, s * 0.055);
         let bevel_gradient =
             gradient::Linear::new(Point::new(0.0, s * 0.2), Point::new(s, s * 0.8))
-                .add_stop(0.0, Color::from_rgb8(147, 197, 253))
-                .add_stop(1.0, Color::from_rgb8(219, 234, 254));
+                .add_stop(0.0, Color::from_rgb8(254, 202, 202))
+                .add_stop(1.0, Color::from_rgb8(254, 226, 226));
         frame.fill(&bevel_shield, bevel_gradient);
 
         // 4. Inner bright white shield face.
