@@ -29,6 +29,9 @@ use crate::theme;
 const AUTO_LOCK_SECONDS: u64 = 300;
 const CLIPBOARD_CLEAR_SECONDS: u64 = 20;
 const INFO_TOAST_SECONDS: u64 = 4;
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+const APP_DEVELOPER: &str = env!("CARGO_PKG_AUTHORS");
+const APP_PORTFOLIO_URL: &str = env!("CARGO_PKG_HOMEPAGE");
 
 fn master_input_id() -> text_input::Id {
     text_input::Id::new("master_password_input")
@@ -1072,7 +1075,18 @@ impl MyPassApp {
             row![
                 brand_logo(48),
                 column![
-                    text("MyPass").size(24).font(theme::FONT_BOLD),
+                    row![
+                        text("MyPass").size(24).font(theme::FONT_BOLD),
+                        container(
+                            text(format!("v{APP_VERSION}"))
+                                .size(10)
+                                .font(theme::FONT_BOLD),
+                        )
+                        .style(theme::pill_badge_style)
+                        .padding([2, 8]),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
                     text("Local-First Password Vault")
                         .size(12)
                         .style(theme::muted_text_style),
@@ -1112,6 +1126,28 @@ impl MyPassApp {
                 .push(Space::with_height(4))
                 .push(recent);
         }
+
+        col = col
+            .push(Space::with_height(6))
+            .push(horizontal_rule(1).style(theme::subtle_rule))
+            .push(
+                row![
+                    text(format!("Built by {APP_DEVELOPER}"))
+                        .size(11)
+                        .style(theme::muted_text_style),
+                    Space::with_width(Length::Fill),
+                    button(
+                        text("Portfolio >")
+                            .size(11)
+                            .font(theme::FONT_SEMIBOLD)
+                            .style(theme::accent_text_style),
+                    )
+                    .style(theme::ghost_button)
+                    .on_press(Message::OpenUrl(APP_PORTFOLIO_URL.to_owned()))
+                    .padding([2, 6]),
+                ]
+                .align_y(Alignment::Center),
+            );
 
         container(col)
             .style(theme::auth_brand_panel_style)
@@ -2990,6 +3026,7 @@ fn view_settings(form: &ChangePasswordForm) -> Element<'_, Message> {
         ],
         view_browser_integration_card(form),
         view_master_password_card(form),
+        view_about_card(),
     ]
     .spacing(16);
 
@@ -3192,6 +3229,79 @@ fn view_browser_integration_card(form: &ChangePasswordForm) -> Element<'_, Messa
     .max_width(680);
 
     container(card_col)
+        .style(theme::card_style)
+        .padding(24)
+        .width(Length::Fill)
+        .into()
+}
+
+fn view_about_card() -> Element<'static, Message> {
+    let about_col = column![
+        row![
+            brand_logo(44),
+            column![
+                row![
+                    text("MyPass").size(18).font(theme::FONT_BOLD),
+                    container(
+                        text(format!("v{APP_VERSION}"))
+                            .size(11)
+                            .font(theme::FONT_BOLD),
+                    )
+                    .style(theme::pill_badge_style)
+                    .padding([3, 9]),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                text("Local-First, Pure Rust Desktop Password Wallet")
+                    .size(12)
+                    .style(theme::muted_text_style),
+            ]
+            .spacing(3)
+            .width(Length::Fill),
+            button(text("Visit Portfolio").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::primary_button)
+                .on_press(Message::OpenUrl(APP_PORTFOLIO_URL.to_owned()))
+                .padding([8, 14]),
+        ]
+        .spacing(14)
+        .align_y(Alignment::Center),
+        horizontal_rule(1).style(theme::subtle_rule),
+        row![
+            container(
+                column![
+                    field_label("DEVELOPER"),
+                    text(APP_DEVELOPER).size(14).font(theme::FONT_SEMIBOLD),
+                    text(APP_PORTFOLIO_URL)
+                        .size(11)
+                        .style(theme::muted_text_style),
+                ]
+                .spacing(3),
+            )
+            .style(theme::field_row_style)
+            .padding(12)
+            .width(Length::Fill),
+            container(
+                column![
+                    field_label("VERSION & SECURITY"),
+                    text(format!("Release v{APP_VERSION}"))
+                        .size(14)
+                        .font(theme::FONT_SEMIBOLD),
+                    text("Argon2id • XChaCha20-Poly1305 • MIT / Apache-2.0")
+                        .size(11)
+                        .style(theme::muted_text_style),
+                ]
+                .spacing(3),
+            )
+            .style(theme::field_row_style)
+            .padding(12)
+            .width(Length::Fill),
+        ]
+        .spacing(12),
+    ]
+    .spacing(12)
+    .max_width(680);
+
+    container(about_col)
         .style(theme::card_style)
         .padding(24)
         .width(Length::Fill)

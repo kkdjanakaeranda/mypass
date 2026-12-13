@@ -3,6 +3,7 @@ name = "mypass-gui"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+homepage.workspace = true
 license.workspace = true
 description = "Pure Rust desktop GUI for MyPass built with iced."
 
