@@ -1,8 +1,7 @@
-//! Vector `MyPass` shield-and-keyhole brand logo rendered via `iced` [`canvas`].
+//! Vector `MyPass` shield-and-keyhole brand logo rendered via `iced` [`svg`].
 
-use iced::mouse;
-use iced::widget::canvas::{self, gradient, Frame, Geometry, Path};
-use iced::{Color, Element, Point, Rectangle, Renderer, Size, Theme};
+use iced::widget::svg;
+use iced::Element;
 
 /// Embedded 64x64 RGBA icon bytes for the native OS window and taskbar icon.
 pub const WINDOW_ICON_RGBA: &[u8] = include_bytes!("../assets/logo_64.rgba");
@@ -10,116 +9,32 @@ pub const WINDOW_ICON_RGBA: &[u8] = include_bytes!("../assets/logo_64.rgba");
 /// Width and height in pixels of [`WINDOW_ICON_RGBA`].
 pub const WINDOW_ICON_SIZE: u32 = 64;
 
+const LOGO_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#D9383A"/>
+      <stop offset="55%" stop-color="#F25C54"/>
+      <stop offset="100%" stop-color="#FF7E6B"/>
+    </linearGradient>
+    <linearGradient id="bevel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FECACA"/>
+      <stop offset="100%" stop-color="#FEE2E2"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="128" height="128" rx="28" fill="url(#bg)"/>
+  <path d="M64 18 L102 34 C102 74 88 97 64 111 C40 97 26 74 26 34 Z" fill="#FFFFFF"/>
+  <path d="M64 25 L95 38 C95 71 83 91 64 103 C45 91 33 71 33 38 Z" fill="url(#bevel)"/>
+  <path d="M64 30 L91 41 C91 70 80 87 64 98 C48 87 37 70 37 41 Z" fill="#FFFFFF"/>
+  <circle cx="64" cy="57" r="10.5" fill="#1E293B"/>
+  <path d="M59 63 L69 63 L72 82 L56 82 Z" fill="#1E293B"/>
+</svg>"##;
+
 /// Renders the `MyPass` shield-and-keyhole logo at `size x size` logical pixels.
 #[must_use]
 pub fn view<'a, Message: 'a>(size: u16) -> Element<'a, Message> {
     let dim = f32::from(size);
-    canvas::Canvas::new(LogoProgram)
+    svg(svg::Handle::from_memory(LOGO_SVG))
         .width(dim)
         .height(dim)
         .into()
-}
-
-struct LogoProgram;
-
-impl<Message> canvas::Program<Message> for LogoProgram {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<Geometry<Renderer>> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let s = bounds.width.min(bounds.height);
-        let radius = s * 0.22;
-
-        // 1. Rounded squircle background with vibrant coral-red gradient.
-        let bg_path = rounded_rect_path(Point::ORIGIN, Size::new(s, s), radius);
-        let bg_gradient = gradient::Linear::new(Point::new(0.0, s), Point::new(s, 0.0))
-            .add_stop(0.0, Color::from_rgb8(217, 56, 58))
-            .add_stop(0.55, Color::from_rgb8(242, 92, 84))
-            .add_stop(1.0, Color::from_rgb8(255, 126, 107));
-        frame.fill(&bg_path, bg_gradient);
-
-        // 2. Outer crisp white security shield.
-        let outer_shield = shield_path(s, 0.0);
-        frame.fill(&outer_shield, Color::WHITE);
-
-        // 3. Subtle warm-rose inner bevel accent on the shield.
-        let bevel_shield = shield_path(s, s * 0.055);
-        let bevel_gradient =
-            gradient::Linear::new(Point::new(0.0, s * 0.2), Point::new(s, s * 0.8))
-                .add_stop(0.0, Color::from_rgb8(254, 202, 202))
-                .add_stop(1.0, Color::from_rgb8(254, 226, 226));
-        frame.fill(&bevel_shield, bevel_gradient);
-
-        // 4. Inner bright white shield face.
-        let inner_shield = shield_path(s, s * 0.088);
-        frame.fill(&inner_shield, Color::WHITE);
-
-        // 5. Minimalist dark-navy keyhole (circle + tapered base).
-        let keyhole_color = Color::from_rgb8(15, 23, 42);
-        let key_circle = Path::circle(Point::new(s * 0.50, s * 0.445), s * 0.082);
-        frame.fill(&key_circle, keyhole_color);
-
-        let key_slot = Path::new(|b| {
-            b.move_to(Point::new(s * 0.462, s * 0.495));
-            b.line_to(Point::new(s * 0.538, s * 0.495));
-            b.line_to(Point::new(s * 0.562, s * 0.642));
-            b.line_to(Point::new(s * 0.438, s * 0.642));
-            b.close();
-        });
-        frame.fill(&key_slot, keyhole_color);
-
-        vec![frame.into_geometry()]
-    }
-}
-
-fn shield_path(s: f32, inset: f32) -> Path {
-    let cx = s * 0.50;
-    let top_y = s * 0.145 + inset;
-    let shoulder_y = s * 0.265 + inset * 0.85;
-    let left_x = s * 0.20 + inset;
-    let right_x = s * 0.80 - inset;
-    let mid_y = s * 0.56;
-    let bottom_y = s * 0.865 - inset * 1.1;
-
-    Path::new(|b| {
-        b.move_to(Point::new(cx, top_y));
-        b.line_to(Point::new(right_x, shoulder_y));
-        b.quadratic_curve_to(
-            Point::new(right_x, mid_y + s * 0.14),
-            Point::new(cx, bottom_y),
-        );
-        b.quadratic_curve_to(
-            Point::new(left_x, mid_y + s * 0.14),
-            Point::new(left_x, shoulder_y),
-        );
-        b.close();
-    })
-}
-
-fn rounded_rect_path(origin: Point, size: Size, radius: f32) -> Path {
-    let left = origin.x;
-    let top = origin.y;
-    let right = left + size.width;
-    let bottom = top + size.height;
-    let rad = radius.min(size.width * 0.5).min(size.height * 0.5);
-
-    Path::new(|builder| {
-        builder.move_to(Point::new(left + rad, top));
-        builder.line_to(Point::new(right - rad, top));
-        builder.quadratic_curve_to(Point::new(right, top), Point::new(right, top + rad));
-        builder.line_to(Point::new(right, bottom - rad));
-        builder.quadratic_curve_to(Point::new(right, bottom), Point::new(right - rad, bottom));
-        builder.line_to(Point::new(left + rad, bottom));
-        builder.quadratic_curve_to(Point::new(left, bottom), Point::new(left, bottom - rad));
-        builder.line_to(Point::new(left, top + rad));
-        builder.quadratic_curve_to(Point::new(left, top), Point::new(left + rad, top));
-        builder.close();
-    })
 }

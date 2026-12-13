@@ -1,8 +1,10 @@
-//! Minimalist vector icons rendered via `iced` [`canvas`] for the icon rail and search bar.
+//! Minimalist SVG vector icons for the left icon rail and search bar.
+//!
+//! Uses `iced::widget::svg` (`resvg` + `tiny-skia`) so icons render crisply
+//! inside both buttons and scrollables without `canvas` transform issues.
 
-use iced::mouse;
-use iced::widget::canvas::{self, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
-use iced::{Color, Element, Point, Rectangle, Renderer, Size, Theme};
+use iced::widget::svg;
+use iced::{Color, Element};
 
 /// Supported minimalist UI icons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,7 +15,7 @@ pub enum Icon {
     Star,
     /// Shield icon for Login credentials.
     Shield,
-    /// Card / wallet icon for Finance credentials.
+    /// Card icon for Finance credentials.
     Finance,
     /// Briefcase icon for Work credentials.
     Work,
@@ -23,233 +25,95 @@ pub enum Icon {
     Notes,
     /// Key icon for Password Generator.
     Key,
-    /// Check-shield icon for Security Audit.
+    /// Shield-check icon for Security Audit.
     Audit,
-    /// Gear / lock-settings icon for Master Password & Settings.
+    /// Gear icon for Master Password & Settings.
     Settings,
     /// Magnifying glass icon for Search input.
     Search,
 }
 
-/// Renders an [`Icon`] at `size x size` pixels tinted with `color`.
+const SVG_DASHBOARD: &[u8] =
+    br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+  <rect x="3" y="3" width="8" height="8" rx="2"/>
+  <rect x="13" y="3" width="8" height="8" rx="2"/>
+  <rect x="3" y="13" width="8" height="8" rx="2"/>
+  <rect x="13" y="13" width="8" height="8" rx="2"/>
+</svg>"#;
+
+const SVG_STAR: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+</svg>"#;
+
+const SVG_SHIELD: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+  <circle cx="12" cy="11" r="2"/>
+</svg>"#;
+
+const SVG_FINANCE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="2" y="5" width="20" height="14" rx="2"/>
+  <line x1="2" y1="10" x2="22" y2="10"/>
+</svg>"#;
+
+const SVG_WORK: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="2" y="7" width="20" height="14" rx="2"/>
+  <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/>
+</svg>"#;
+
+const SVG_PERSONAL: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="8" r="4"/>
+  <path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/>
+</svg>"#;
+
+const SVG_NOTES: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+  <polyline points="14 2 14 8 20 8"/>
+  <line x1="8" y1="13" x2="16" y2="13"/>
+  <line x1="8" y1="17" x2="13" y2="17"/>
+</svg>"#;
+
+const SVG_KEY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="7.5" cy="15.5" r="4.5"/>
+  <path d="M21 2l-9.6 9.6"/>
+  <path d="M15.5 7.5l3 3"/>
+  <path d="M18 5l2.5 2.5"/>
+</svg>"#;
+
+const SVG_AUDIT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+  <polyline points="9 12 11 14 15 10"/>
+</svg>"#;
+
+const SVG_SETTINGS: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="3"/>
+  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+</svg>"#;
+
+const SVG_SEARCH: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="11" cy="11" r="7"/>
+  <line x1="20" y1="20" x2="16.65" y2="16.65"/>
+</svg>"#;
+
+/// Renders an [`Icon`] at `size x size` logical pixels tinted with `color`.
 #[must_use]
 pub fn view<'a, Message: 'a>(icon: Icon, size: u16, color: Color) -> Element<'a, Message> {
+    let bytes = match icon {
+        Icon::Dashboard => SVG_DASHBOARD,
+        Icon::Star => SVG_STAR,
+        Icon::Shield => SVG_SHIELD,
+        Icon::Finance => SVG_FINANCE,
+        Icon::Work => SVG_WORK,
+        Icon::Personal => SVG_PERSONAL,
+        Icon::Notes => SVG_NOTES,
+        Icon::Key => SVG_KEY,
+        Icon::Audit => SVG_AUDIT,
+        Icon::Settings => SVG_SETTINGS,
+        Icon::Search => SVG_SEARCH,
+    };
     let dim = f32::from(size);
-    canvas::Canvas::new(IconProgram { icon, color })
+    svg(svg::Handle::from_memory(bytes))
         .width(dim)
         .height(dim)
+        .style(move |_theme, _status| svg::Style { color: Some(color) })
         .into()
-}
-
-struct IconProgram {
-    icon: Icon,
-    color: Color,
-}
-
-impl<Message> canvas::Program<Message> for IconProgram {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<Geometry<Renderer>> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let s = bounds.width.min(bounds.height);
-        let stroke = Stroke {
-            style: canvas::Style::Solid(self.color),
-            width: (s * 0.095).max(1.5),
-            line_cap: LineCap::Round,
-            line_join: LineJoin::Round,
-            ..Stroke::default()
-        };
-
-        match self.icon {
-            Icon::Dashboard => draw_dashboard(&mut frame, s, self.color),
-            Icon::Star => draw_star(&mut frame, s, stroke),
-            Icon::Shield => draw_shield(&mut frame, s, stroke),
-            Icon::Finance => draw_finance(&mut frame, s, stroke),
-            Icon::Work => draw_work(&mut frame, s, stroke),
-            Icon::Personal => draw_personal(&mut frame, s, stroke),
-            Icon::Notes => draw_notes(&mut frame, s, stroke),
-            Icon::Key => draw_key(&mut frame, s, stroke),
-            Icon::Audit => draw_audit(&mut frame, s, stroke),
-            Icon::Settings => draw_settings(&mut frame, s, stroke),
-            Icon::Search => draw_search(&mut frame, s, stroke),
-        }
-
-        vec![frame.into_geometry()]
-    }
-}
-
-fn draw_dashboard(frame: &mut Frame<Renderer>, s: f32, color: Color) {
-    let gap = s * 0.12;
-    let pad = s * 0.14;
-    let cell = (s - pad * 2.0 - gap) * 0.5;
-    let coords = [
-        (pad, pad),
-        (pad + cell + gap, pad),
-        (pad, pad + cell + gap),
-        (pad + cell + gap, pad + cell + gap),
-    ];
-    for (left, top) in coords {
-        let rect = Path::rectangle(Point::new(left, top), Size::new(cell, cell));
-        frame.fill(&rect, color);
-    }
-}
-
-fn draw_star(frame: &mut Frame<Renderer>, s: f32, stroke: Stroke<'_>) {
-    let cx = s * 0.5;
-    let cy = s * 0.52;
-    let outer = s * 0.36;
-    let inner = s * 0.16;
-    let path = Path::new(|b| {
-        for idx in 0_u8..10 {
-            let angle = -std::f32::consts::FRAC_PI_2 + f32::from(idx) * std::f32::consts::PI / 5.0;
-            let rad = if idx % 2 == 0 { outer } else { inner };
-            let pt = Point::new(cx + rad * angle.cos(), cy + rad * angle.sin());
-            if idx == 0 {
-                b.move_to(pt);
-            } else {
-                b.line_to(pt);
-            }
-        }
-        b.close();
-    });
-    frame.stroke(&path, stroke);
-}
-
-fn draw_shield(frame: &mut Frame<Renderer>, s: f32, stroke: Stroke<'_>) {
-    let path = Path::new(|b| {
-        b.move_to(Point::new(s * 0.50, s * 0.14));
-        b.line_to(Point::new(s * 0.82, s * 0.27));
-        b.quadratic_curve_to(
-            Point::new(s * 0.82, s * 0.68),
-            Point::new(s * 0.50, s * 0.86),
-        );
-        b.quadratic_curve_to(
-            Point::new(s * 0.18, s * 0.68),
-            Point::new(s * 0.18, s * 0.27),
-        );
-        b.close();
-    });
-    frame.stroke(&path, stroke);
-}
-
-fn draw_finance(frame: &mut Frame<Renderer>, s: f32, stroke: Stroke<'_>) {
-    let card = Path::rectangle(
-        Point::new(s * 0.14, s * 0.24),
-        Size::new(s * 0.72, s * 0.52),
-    );
-    frame.stroke(&card, stroke);
-    let stripe = Path::line(
-        Point::new(s * 0.14, s * 0.42),
-        Point::new(s * 0.86, s * 0.42),
-    );
-    frame.stroke(&stripe, stroke);
-}
-
-fn draw_work(frame: &mut Frame<Renderer>, s: f32, stroke: Stroke<'_>) {
-    let body = Path::rectangle(
-        Point::new(s * 0.15, s * 0.32),
-        Size::new(s * 0.70, s * 0.50),
-    );
-    frame.stroke(&body, stroke);
-    let handle = Path::new(|b| {
-        b.move_to(Point::new(s * 0.36, s * 0.32));
-        b.line_to(Point::new(s * 0.36, s * 0.20));
-        b.line_to(Point::new(s * 0.64, s * 0.20));
-        b.line_to(Point::new(s * 0.64, s * 0.32));
-    });
-    frame.stroke(&handle, stroke);
-}
-
-fn draw_personal(frame: &mut Frame<Renderer>, s: f32, stroke: Stroke<'_>) {
-    let head = Path::circle(Point::new(s * 0.50, s * 0.33), s * 0.16);
-    frame.stroke(&head, stroke);
-    let shoulders = Path::new(|b| {
-        b.move_to(Point::new(s * 0.20, s * 0.82));
-        b.quadratic_curve_to(
-            Point::new(s * 0.50, s * 0.56),
-            Point::new(s * 0.80, s * 0.82),
-        );
-    });
-    frame.stroke(&shoulders, stroke);
-}
-
-fn draw_notes(frame: &mut Frame<Renderer>, s: f32, stroke: Stroke<'_>) {
-    let page = Path::rectangle(
-        Point::new(s * 0.22, s * 0.15),
-        Size::new(s * 0.56, s * 0.70),
-    );
-    frame.stroke(&page, stroke);
-    let line1 = Path::line(
-        Point::new(s * 0.34, s * 0.38),
-        Point::new(s * 0.66, s * 0.38),
-    );
-    let line2 = Path::line(
-        Point::new(s * 0.34, s * 0.54),
-        Point::new(s * 0.66, s * 0.54),
-    );
-    let line3 = Path::line(
-        Point::new(s * 0.34, s * 0.70),
-        Point::new(s * 0.54, s * 0.70),
-    );
-    frame.stroke(&line1, stroke);
-    frame.stroke(&line2, stroke);
-    frame.stroke(&line3, stroke);
-}
-
-fn draw_key(frame: &mut Frame<Renderer>, s: f32, stroke: Stroke<'_>) {
-    let ring = Path::circle(Point::new(s * 0.34, s * 0.44), s * 0.16);
-    frame.stroke(&ring, stroke);
-    let shaft = Path::new(|b| {
-        b.move_to(Point::new(s * 0.48, s * 0.52));
-        b.line_to(Point::new(s * 0.82, s * 0.78));
-        b.move_to(Point::new(s * 0.66, s * 0.66));
-        b.line_to(Point::new(s * 0.60, s * 0.76));
-        b.move_to(Point::new(s * 0.76, s * 0.73));
-        b.line_to(Point::new(s * 0.70, s * 0.83));
-    });
-    frame.stroke(&shaft, stroke);
-}
-
-fn draw_audit(frame: &mut Frame<Renderer>, s: f32, stroke: Stroke<'_>) {
-    draw_shield(frame, s, stroke);
-    let check = Path::new(|b| {
-        b.move_to(Point::new(s * 0.36, s * 0.52));
-        b.line_to(Point::new(s * 0.46, s * 0.62));
-        b.line_to(Point::new(s * 0.66, s * 0.40));
-    });
-    frame.stroke(&check, stroke);
-}
-
-fn draw_settings(frame: &mut Frame<Renderer>, s: f32, stroke: Stroke<'_>) {
-    let outer = Path::circle(Point::new(s * 0.50, s * 0.50), s * 0.28);
-    let inner = Path::circle(Point::new(s * 0.50, s * 0.50), s * 0.11);
-    frame.stroke(&outer, stroke);
-    frame.stroke(&inner, stroke);
-    let ticks = [
-        (0.50, 0.12, 0.50, 0.22),
-        (0.50, 0.78, 0.50, 0.88),
-        (0.12, 0.50, 0.22, 0.50),
-        (0.78, 0.50, 0.88, 0.50),
-    ];
-    for (x1, y1, x2, y2) in ticks {
-        let tick = Path::line(Point::new(s * x1, s * y1), Point::new(s * x2, s * y2));
-        frame.stroke(&tick, stroke);
-    }
-}
-
-fn draw_search(frame: &mut Frame<Renderer>, s: f32, stroke: Stroke<'_>) {
-    let lens = Path::circle(Point::new(s * 0.44, s * 0.44), s * 0.24);
-    frame.stroke(&lens, stroke);
-    let handle = Path::line(
-        Point::new(s * 0.62, s * 0.62),
-        Point::new(s * 0.82, s * 0.82),
-    );
-    frame.stroke(&handle, stroke);
 }
