@@ -118,6 +118,7 @@ struct UnlockedState {
     show_detail_password: bool,
     panel: MainPanel,
     confirm_delete: bool,
+    bridge_configured: bool,
 }
 
 enum MainPanel {
@@ -234,6 +235,7 @@ pub enum Message {
     ToggleFavorite(EntryId),
     OpenUrl(String),
     StartNewEntry,
+    StartNewNote,
     StartEditEntry(EntryId),
     FormTitleChanged(String),
     FormUsernameChanged(String),
@@ -482,6 +484,7 @@ impl MyPassApp {
                             show_detail_password: false,
                             panel: MainPanel::VaultGrid,
                             confirm_delete: false,
+                            bridge_configured: browser_bridge::check_status().configured,
                         }));
                         self.status_message = None;
                     }
@@ -546,6 +549,12 @@ impl MyPassApp {
             },
             Message::StartNewEntry => {
                 unlocked.panel = MainPanel::EditForm(EntryForm::for_filter(unlocked.filter));
+                unlocked.confirm_delete = false;
+            }
+            Message::StartNewNote => {
+                unlocked.panel = MainPanel::EditForm(EntryForm::for_filter(
+                    SidebarFilter::Category(Category::Notes),
+                ));
                 unlocked.confirm_delete = false;
             }
             Message::StartEditEntry(id) => {
@@ -692,6 +701,7 @@ impl MyPassApp {
                         Ok(ext_id) => {
                             form.extension_id = ext_id;
                             form.bridge_status = browser_bridge::check_status();
+                            unlocked.bridge_configured = form.bridge_status.configured;
                             self.set_info(
                                 "Chrome / Edge bridge connected! Reload the MyPass extension in your browser.",
                             );
@@ -1387,15 +1397,21 @@ impl MyPassApp {
     }
 
     fn view_dashboard<'a>(&'a self, unlocked: &'a UnlockedState) -> Element<'a, Message> {
-        let mut left_col = column![].spacing(18).width(Length::Fill);
-
-        if self.config.show_welcome_banner {
-            left_col = left_col.push(view_welcome_banner(unlocked));
-        }
-
         let has_drawer = unlocked.selected_entry.is_some();
         let columns_count = if has_drawer { 2 } else { 3 };
-        left_col = left_col.push(view_card_grid_panel(unlocked, columns_count));
+        let show_home_overview =
+            unlocked.filter == SidebarFilter::All && unlocked.search_query.trim().is_empty();
+
+        let mut left_col = column![].spacing(18).width(Length::Fill);
+
+        if show_home_overview {
+            if self.config.show_welcome_banner {
+                left_col = left_col.push(view_welcome_banner(unlocked));
+            }
+            left_col = left_col.push(view_dashboard_home(unlocked, columns_count));
+        } else {
+            left_col = left_col.push(view_card_grid_panel(unlocked, columns_count));
+        }
 
         let main_scroll = scrollable(container(left_col).width(Length::Fill).padding([0, 0]))
             .style(theme::thin_scrollable)
@@ -1769,6 +1785,331 @@ fn filtered_entries(unlocked: &UnlockedState) -> Vec<&VaultEntry> {
         }
     }
     list
+}
+
+fn view_dashboard_home(unlocked: &UnlockedState, columns_count: usize) -> Element<'_, Message> {
+    let entries = unlocked.session.vault().entries();
+    let report = audit_vault(unlocked.session.vault());
+
+    let mut home_col = column![
+        view_dashboard_kpi_row(entries, report.health_score),
+        view_dashboard_quick_actions(unlocked.bridge_configured),
+    ]
+    .spacing(16)
+    .width(Length::Fill);
+
+    if !report.weak_entries.is_empty() || !report.reused_groups.is_empty() {
+        home_col = home_col.push(view_dashboard_security_alert(
+            report.weak_entries.len(),
+            report.reused_groups.len(),
+        ));
+    }
+
+    home_col = home_col.push(view_dashboard_categories(entries));
+
+    let favorites: Vec<&VaultEntry> = entries
+        .iter()
+        .filter(|e| e.is_favorite())
+        .take(columns_count * 2)
+        .collect();
+    if !favorites.is_empty() {
+        home_col = home_col.push(view_dashboard_entry_section(
+            "Pinned & Favorites",
+            &favorites,
+            unlocked.selected_entry,
+            columns_count,
+            Some((
+                "View all >",
+                Message::FilterSelected(SidebarFilter::Favorites),
+            )),
+        ));
+    }
+
+    let mut recent: Vec<&VaultEntry> = entries.iter().collect();
+    recent.sort_by_key(|e| std::cmp::Reverse(e.updated_at()));
+    recent.truncate(columns_count * 2);
+
+    if recent.is_empty() {
+        home_col = home_col.push(
+            container(view_grid_empty(true, false))
+                .style(theme::card_style)
+                .padding(18)
+                .width(Length::Fill),
+        );
+    } else {
+        home_col = home_col.push(view_dashboard_entry_section(
+            "Recently Updated",
+            &recent,
+            unlocked.selected_entry,
+            columns_count,
+            Some((
+                "View Passwords >",
+                Message::FilterSelected(SidebarFilter::Category(Category::Login)),
+            )),
+        ));
+    }
+
+    home_col.into()
+}
+
+fn view_dashboard_kpi_row(entries: &[VaultEntry], health_score: u8) -> Element<'_, Message> {
+    let notes_count = entries
+        .iter()
+        .filter(|e| e.category() == Category::Notes)
+        .count();
+    let creds_count = entries.len().saturating_sub(notes_count);
+    let totp_count = entries.iter().filter(|e| e.totp_secret().is_some()).count();
+    let (score_color, _) = theme::health_score_colors(health_score);
+
+    let health_card = button(
+        column![
+            field_label("SECURITY SCORE"),
+            text(format!("{health_score} / 100"))
+                .size(22)
+                .font(theme::FONT_BOLD)
+                .color(score_color),
+            progress_bar(0.0..=100.0, f32::from(health_score))
+                .style(theme::colored_bar(score_color))
+                .height(5),
+        ]
+        .spacing(6),
+    )
+    .style(theme::grid_card_button(false))
+    .on_press(Message::OpenHealthAudit)
+    .width(Length::Fill)
+    .padding(16);
+
+    let logins_card = button(
+        column![
+            field_label("SAVED CREDENTIALS"),
+            text(creds_count.to_string())
+                .size(24)
+                .font(theme::FONT_BOLD),
+            text("Logins, Finance & Work")
+                .size(11)
+                .style(theme::muted_text_style),
+        ]
+        .spacing(4),
+    )
+    .style(theme::grid_card_button(false))
+    .on_press(Message::FilterSelected(SidebarFilter::Category(
+        Category::Login,
+    )))
+    .width(Length::Fill)
+    .padding(16);
+
+    let notes_card = button(
+        column![
+            field_label("SECURE NOTES"),
+            text(notes_count.to_string())
+                .size(24)
+                .font(theme::FONT_BOLD),
+            text("Encrypted private notes")
+                .size(11)
+                .style(theme::muted_text_style),
+        ]
+        .spacing(4),
+    )
+    .style(theme::grid_card_button(false))
+    .on_press(Message::FilterSelected(SidebarFilter::Category(
+        Category::Notes,
+    )))
+    .width(Length::Fill)
+    .padding(16);
+
+    let totp_card = container(
+        column![
+            field_label("2FA PROTECTED"),
+            text(totp_count.to_string())
+                .size(24)
+                .font(theme::FONT_BOLD)
+                .style(theme::accent_text_style),
+            text("Live TOTP tokens")
+                .size(11)
+                .style(theme::muted_text_style),
+        ]
+        .spacing(4),
+    )
+    .style(theme::card_style)
+    .width(Length::Fill)
+    .padding(16);
+
+    row![health_card, logins_card, notes_card, totp_card]
+        .spacing(14)
+        .width(Length::Fill)
+        .into()
+}
+
+fn view_dashboard_quick_actions(bridge_configured: bool) -> Element<'static, Message> {
+    let browser_btn = if bridge_configured {
+        button(
+            text("Browser Autofill: Connected")
+                .size(11)
+                .font(theme::FONT_SEMIBOLD)
+                .style(theme::success_text_style),
+        )
+        .style(theme::secondary_button)
+        .on_press(Message::OpenChangePassword)
+        .padding([8, 12])
+    } else {
+        button(
+            text("Setup Browser Autofill >")
+                .size(11)
+                .font(theme::FONT_SEMIBOLD)
+                .style(theme::accent_text_style),
+        )
+        .style(theme::secondary_button)
+        .on_press(Message::OpenChangePassword)
+        .padding([8, 12])
+    };
+
+    container(
+        row![
+            field_label("QUICK ACTIONS"),
+            button(text("+ New Login").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::primary_button)
+                .on_press(Message::StartNewEntry)
+                .padding([8, 14]),
+            button(text("+ Secure Note").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::secondary_button)
+                .on_press(Message::StartNewNote)
+                .padding([8, 14]),
+            button(
+                text("Generate Password")
+                    .size(12)
+                    .font(theme::FONT_SEMIBOLD),
+            )
+            .style(theme::secondary_button)
+            .on_press(Message::OpenGenerator)
+            .padding([8, 14]),
+            Space::with_width(Length::Fill),
+            browser_btn,
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+    )
+    .style(theme::card_style)
+    .padding([12, 18])
+    .width(Length::Fill)
+    .into()
+}
+
+fn view_dashboard_security_alert(
+    weak_count: usize,
+    reused_count: usize,
+) -> Element<'static, Message> {
+    let summary = format!(
+        "{weak_count} weak/fair password(s) and {reused_count} reused password group(s) need attention."
+    );
+    container(
+        row![
+            column![
+                text("Security Attention Needed")
+                    .size(13)
+                    .font(theme::FONT_BOLD)
+                    .style(theme::danger_text_style),
+                text(summary).size(12).style(theme::muted_text_style),
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+            button(text("Review Audit >").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::danger_subtle_button)
+                .on_press(Message::OpenHealthAudit)
+                .padding([7, 14]),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center),
+    )
+    .style(theme::warning_bar_style)
+    .padding([12, 16])
+    .width(Length::Fill)
+    .into()
+}
+
+fn view_dashboard_categories(entries: &[VaultEntry]) -> Element<'_, Message> {
+    let mut cats_row = row![].spacing(10).width(Length::Fill);
+    for &cat in Category::all() {
+        let count = entries.iter().filter(|e| e.category() == cat).count();
+        let label = match cat {
+            Category::Login => "Passwords",
+            Category::Finance => "Finance",
+            Category::Work => "Work",
+            Category::Personal => "Personal",
+            Category::Notes => "Notes",
+        };
+        cats_row = cats_row.push(
+            button(
+                row![
+                    text(label).size(12).font(theme::FONT_SEMIBOLD),
+                    Space::with_width(Length::Fill),
+                    container(text(count.to_string()).size(11).font(theme::FONT_BOLD))
+                        .style(theme::category_badge_style(cat))
+                        .padding([2, 8]),
+                ]
+                .align_y(Alignment::Center),
+            )
+            .style(theme::grid_card_button(false))
+            .on_press(Message::FilterSelected(SidebarFilter::Category(cat)))
+            .width(Length::Fill)
+            .padding([11, 14]),
+        );
+    }
+    cats_row.into()
+}
+
+fn view_dashboard_entry_section<'a>(
+    title: &'a str,
+    items: &[&'a VaultEntry],
+    selected_id: Option<EntryId>,
+    columns_count: usize,
+    action: Option<(&'static str, Message)>,
+) -> Element<'a, Message> {
+    let mut header = row![
+        text(title).size(16).font(theme::FONT_BOLD),
+        container(
+            text(items.len().to_string())
+                .size(11)
+                .font(theme::FONT_SEMIBOLD)
+        )
+        .style(theme::muted_pill_style)
+        .padding([2, 8]),
+        Space::with_width(Length::Fill),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+
+    if let Some((label, msg)) = action {
+        header = header.push(
+            button(
+                text(label)
+                    .size(12)
+                    .font(theme::FONT_SEMIBOLD)
+                    .style(theme::accent_text_style),
+            )
+            .style(theme::ghost_button)
+            .on_press(msg)
+            .padding([4, 10]),
+        );
+    }
+
+    let mut panel_col = column![header, Space::with_height(6)].spacing(10);
+    for chunk in items.chunks(columns_count) {
+        let mut grid_row = row![].spacing(16).width(Length::Fill);
+        for entry in chunk {
+            let selected = selected_id == Some(entry.id());
+            grid_row = grid_row.push(view_entry_card(entry, selected));
+        }
+        for _ in chunk.len()..columns_count {
+            grid_row = grid_row.push(Space::with_width(Length::Fill));
+        }
+        panel_col = panel_col.push(grid_row);
+    }
+
+    container(panel_col)
+        .style(theme::card_style)
+        .padding(20)
+        .width(Length::Fill)
+        .into()
 }
 
 fn view_card_grid_panel(unlocked: &UnlockedState, columns_count: usize) -> Element<'_, Message> {
