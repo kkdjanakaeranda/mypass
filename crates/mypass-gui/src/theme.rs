@@ -1,5 +1,7 @@
 //! Airy coral-accented visual styling, typography, and semantic palette for `MyPass`.
 
+use std::sync::atomic::{AtomicU8, Ordering};
+
 use iced::font::{Family, Weight};
 use iced::widget::{
     button, checkbox, container, pick_list, progress_bar, rule, scrollable, slider, text,
@@ -7,6 +9,63 @@ use iced::widget::{
 };
 use iced::{Border, Color, Font, Theme};
 use mypass_core::{Category, PasswordStrength};
+
+use crate::config::AccentColor;
+
+static ACTIVE_ACCENT: AtomicU8 = AtomicU8::new(0);
+
+/// Sets the active UI [`AccentColor`] used across all theme style helpers.
+pub fn set_accent(accent: AccentColor) {
+    let code = match accent {
+        AccentColor::Coral => 0,
+        AccentColor::Ocean => 1,
+        AccentColor::Emerald => 2,
+        AccentColor::Violet => 3,
+    };
+    ACTIVE_ACCENT.store(code, Ordering::Relaxed);
+}
+
+/// Returns the currently active [`AccentColor`].
+#[must_use]
+pub fn current_accent() -> AccentColor {
+    match ACTIVE_ACCENT.load(Ordering::Relaxed) {
+        1 => AccentColor::Ocean,
+        2 => AccentColor::Emerald,
+        3 => AccentColor::Violet,
+        _ => AccentColor::Coral,
+    }
+}
+
+/// Resolves `(accent, hover, soft_dark, soft_light)` RGB colors for `accent`.
+#[must_use]
+pub fn accent_tokens(accent: AccentColor) -> (Color, Color, Color, Color) {
+    match accent {
+        AccentColor::Coral => (
+            Color::from_rgb8(242, 92, 84),
+            Color::from_rgb8(224, 74, 66),
+            Color::from_rgba8(242, 92, 84, 0.16),
+            Color::from_rgba8(242, 92, 84, 0.12),
+        ),
+        AccentColor::Ocean => (
+            Color::from_rgb8(37, 99, 235),
+            Color::from_rgb8(29, 78, 216),
+            Color::from_rgba8(59, 130, 246, 0.18),
+            Color::from_rgba8(37, 99, 235, 0.11),
+        ),
+        AccentColor::Emerald => (
+            Color::from_rgb8(16, 185, 129),
+            Color::from_rgb8(5, 150, 105),
+            Color::from_rgba8(16, 185, 129, 0.17),
+            Color::from_rgba8(16, 185, 129, 0.12),
+        ),
+        AccentColor::Violet => (
+            Color::from_rgb8(124, 58, 237),
+            Color::from_rgb8(109, 40, 217),
+            Color::from_rgba8(139, 92, 246, 0.18),
+            Color::from_rgba8(124, 58, 237, 0.12),
+        ),
+    }
+}
 
 /// Bold sans-serif font for headings, brand wordmarks, and titles.
 pub const FONT_BOLD: Font = Font {
@@ -64,6 +123,7 @@ impl Palette {
     /// Resolves colors for either [`Theme::Dark`] or [`Theme::Light`].
     #[must_use]
     pub fn from_theme(theme: &Theme) -> Self {
+        let (accent, accent_hover, soft_dark, soft_light) = accent_tokens(current_accent());
         if matches!(theme, Theme::Dark) {
             Self {
                 app_bg: Color::from_rgb8(12, 17, 29),
@@ -72,9 +132,9 @@ impl Palette {
                 field_bg: Color::from_rgb8(30, 41, 59),
                 card_border: Color::from_rgb8(42, 54, 78),
                 subtle_border: Color::from_rgb8(31, 41, 61),
-                accent: Color::from_rgb8(242, 92, 84),
-                accent_hover: Color::from_rgb8(224, 74, 66),
-                accent_soft: Color::from_rgba8(242, 92, 84, 0.16),
+                accent,
+                accent_hover,
+                accent_soft: soft_dark,
                 success: Color::from_rgb8(46, 204, 113),
                 success_soft: Color::from_rgba8(46, 204, 113, 0.16),
                 warning: Color::from_rgb8(245, 166, 35),
@@ -84,7 +144,7 @@ impl Palette {
                 danger_soft: Color::from_rgba8(239, 68, 68, 0.15),
                 favorite: Color::from_rgb8(251, 191, 36),
                 favorite_soft: Color::from_rgba8(251, 191, 36, 0.16),
-                selected_bg: Color::from_rgba8(242, 92, 84, 0.13),
+                selected_bg: soft_dark,
                 hover_bg: Color::from_rgb8(31, 41, 61),
                 text: Color::from_rgb8(241, 245, 249),
                 muted_text: Color::from_rgb8(148, 163, 184),
@@ -97,9 +157,9 @@ impl Palette {
                 field_bg: Color::from_rgb8(243, 245, 249),
                 card_border: Color::from_rgb8(226, 232, 240),
                 subtle_border: Color::from_rgb8(235, 239, 246),
-                accent: Color::from_rgb8(242, 92, 84),
-                accent_hover: Color::from_rgb8(224, 74, 66),
-                accent_soft: Color::from_rgba8(242, 92, 84, 0.12),
+                accent,
+                accent_hover,
+                accent_soft: soft_light,
                 success: Color::from_rgb8(22, 163, 74),
                 success_soft: Color::from_rgba8(22, 163, 74, 0.12),
                 warning: Color::from_rgb8(217, 119, 6),
@@ -109,7 +169,7 @@ impl Palette {
                 danger_soft: Color::from_rgba8(220, 38, 38, 0.10),
                 favorite: Color::from_rgb8(217, 119, 6),
                 favorite_soft: Color::from_rgba8(245, 158, 11, 0.14),
-                selected_bg: Color::from_rgba8(242, 92, 84, 0.08),
+                selected_bg: soft_light,
                 hover_bg: Color::from_rgb8(241, 245, 249),
                 text: Color::from_rgb8(30, 41, 59),
                 muted_text: Color::from_rgb8(116, 128, 146),
@@ -182,8 +242,9 @@ pub fn auth_hero_left_style(theme: &Theme) -> container::Style {
             ..Default::default()
         }
     } else {
+        let (accent, _, _, _) = accent_tokens(current_accent());
         container::Style {
-            background: Some(Color::from_rgb8(242, 92, 84).into()),
+            background: Some(accent.into()),
             text_color: Some(Color::WHITE),
             ..Default::default()
         }
@@ -741,7 +802,83 @@ pub fn styled_pick_list(theme: &Theme, status: pick_list::Status) -> pick_list::
     }
 }
 
-/// Primary coral-red CTA button style.
+/// Vertical accent pill bar indicating the active left icon-rail item.
+#[must_use]
+pub fn rail_indicator_style(theme: &Theme) -> container::Style {
+    let p = Palette::from_theme(theme);
+    container::Style {
+        background: Some(p.accent.into()),
+        border: Border {
+            radius: 999.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// Green confirmation button style for inline `"Copied!"` micro-interaction feedback.
+#[must_use]
+pub fn success_button(theme: &Theme, _status: button::Status) -> button::Style {
+    let p = Palette::from_theme(theme);
+    button::Style {
+        background: Some(p.success_soft.into()),
+        text_color: p.success,
+        border: Border {
+            color: p.success,
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
+/// Accent swatch pill button in the Appearance settings card.
+pub fn accent_choice_button(
+    accent: AccentColor,
+    selected: bool,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let p = Palette::from_theme(theme);
+        let (swatch, _, _, _) = accent_tokens(accent);
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(
+                if selected {
+                    p.selected_bg
+                } else if hovered {
+                    p.hover_bg
+                } else {
+                    p.field_bg
+                }
+                .into(),
+            ),
+            text_color: if selected { swatch } else { p.text },
+            border: Border {
+                color: if selected { swatch } else { p.card_border },
+                width: if selected { 1.6 } else { 1.0 },
+                radius: 10.0.into(),
+            },
+            ..Default::default()
+        }
+    }
+}
+
+/// Solid circular color dot for an accent swatch.
+pub fn swatch_dot_style(accent: AccentColor) -> impl Fn(&Theme) -> container::Style {
+    move |_| {
+        let (swatch, _, _, _) = accent_tokens(accent);
+        container::Style {
+            background: Some(swatch.into()),
+            border: Border {
+                radius: 999.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+}
+
+/// Primary accent CTA button style.
 #[must_use]
 pub fn primary_button(theme: &Theme, status: button::Status) -> button::Style {
     let p = Palette::from_theme(theme);

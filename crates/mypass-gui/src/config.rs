@@ -6,6 +6,39 @@ use std::path::{Path, PathBuf};
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
+/// User-selectable primary accent color theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum AccentColor {
+    /// Signature warm coral-red (`#F25C54`).
+    #[default]
+    Coral,
+    /// Crisp ocean blue (`#2563EB`).
+    Ocean,
+    /// Fresh emerald green (`#10B981`).
+    Emerald,
+    /// Modern electric violet (`#7C3AED`).
+    Violet,
+}
+
+impl AccentColor {
+    /// All supported accent colors in display order.
+    #[must_use]
+    pub const fn all() -> &'static [Self] {
+        &[Self::Coral, Self::Ocean, Self::Emerald, Self::Violet]
+    }
+
+    /// Human-readable label for the settings UI.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Coral => "Coral",
+            Self::Ocean => "Ocean",
+            Self::Emerald => "Emerald",
+            Self::Violet => "Violet",
+        }
+    }
+}
+
 /// Non-secret user preferences and recent vault paths.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -18,6 +51,9 @@ pub struct AppConfig {
     /// Whether the dashboard welcome hero banner is visible.
     #[serde(default = "default_true")]
     pub show_welcome_banner: bool,
+    /// Active UI accent color.
+    #[serde(default)]
+    pub accent: AccentColor,
 }
 
 const fn default_true() -> bool {
@@ -32,6 +68,7 @@ impl Default for AppConfig {
             recent_vaults: vec![default_vault],
             dark_mode: false,
             show_welcome_banner: true,
+            accent: AccentColor::Coral,
         }
     }
 }

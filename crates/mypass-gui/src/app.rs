@@ -22,7 +22,7 @@ use zeroize::Zeroize;
 
 use crate::brands;
 use crate::browser_bridge::{self, BridgeStatus};
-use crate::config::AppConfig;
+use crate::config::{AccentColor, AppConfig};
 use crate::icons::{self, Icon};
 use crate::logo;
 use crate::theme;
@@ -49,6 +49,7 @@ pub struct MyPassApp {
     status_message: Option<StatusBanner>,
     idle_seconds: u64,
     clipboard_countdown: Option<(u64, SecretString)>,
+    copied_feedback: Option<(&'static str, u64)>,
 }
 
 enum Screen {
@@ -230,6 +231,7 @@ pub enum Message {
     DismissWelcomeBanner,
     LockVault,
     ToggleTheme,
+    SelectAccent(AccentColor),
     DismissStatus,
     ClearClipboardNow,
     Shortcut(ShortcutAction),
@@ -292,6 +294,7 @@ impl MyPassApp {
     /// Initializes the application from persisted non-secret config.
     pub fn new() -> (Self, Task<Message>) {
         let config = AppConfig::load();
+        theme::set_accent(config.accent);
         let vault_path = config.last_vault_path.clone();
         let vault_exists = AtomicFileStorage::new(&vault_path).exists();
 
@@ -307,6 +310,7 @@ impl MyPassApp {
             status_message: None,
             idle_seconds: 0,
             clipboard_countdown: None,
+            copied_feedback: None,
         };
         (app, text_input::focus(master_input_id()))
     }
@@ -340,6 +344,7 @@ impl MyPassApp {
     pub fn subscription(&self) -> Subscription<Message> {
         let needs_tick = matches!(self.screen, Screen::Unlocked(_))
             || self.clipboard_countdown.is_some()
+            || self.copied_feedback.is_some()
             || self
                 .status_message
                 .as_ref()
@@ -366,6 +371,11 @@ impl MyPassApp {
             Message::Tick => self.handle_tick(),
             Message::ToggleTheme => {
                 self.config.dark_mode = !self.config.dark_mode;
+                self.config.save();
+            }
+            Message::SelectAccent(accent) => {
+                self.config.accent = accent;
+                theme::set_accent(accent);
                 self.config.save();
             }
             Message::DismissWelcomeBanner => {
@@ -877,6 +887,12 @@ impl MyPassApp {
             }
         }
 
+        if let Some((label, rem)) = self.copied_feedback.take() {
+            if rem > 1 {
+                self.copied_feedback = Some((label, rem - 1));
+            }
+        }
+
         if let Some(banner) = &mut self.status_message {
             if let Some(rem) = &mut banner.remaining_seconds {
                 if *rem <= 1 {
@@ -891,6 +907,7 @@ impl MyPassApp {
     fn handle_copy(&mut self, label: &'static str, value: String, is_secret: bool) {
         match Clipboard::new().and_then(|mut cb| cb.set_text(value.clone())) {
             Ok(()) => {
+                self.copied_feedback = Some((label, 2));
                 if is_secret {
                     self.clipboard_countdown =
                         Some((CLIPBOARD_CLEAR_SECONDS, SecretString::new(value)));
@@ -1340,12 +1357,15 @@ impl MyPassApp {
     }
 
     fn view_main_area<'a>(&'a self, unlocked: &'a UnlockedState) -> Element<'a, Message> {
+        let copied_label = self.copied_feedback.map(|(lbl, _)| lbl);
         let content: Element<'a, Message> = match &unlocked.panel {
             MainPanel::VaultGrid => self.view_dashboard(unlocked),
             MainPanel::EditForm(form) => view_entry_form(form),
-            MainPanel::Generator(gen_state) => view_generator(gen_state),
+            MainPanel::Generator(gen_state) => view_generator(gen_state, copied_label),
             MainPanel::HealthAudit => view_health_audit(unlocked),
-            MainPanel::ChangeMasterPassword(form) => view_settings(form),
+            MainPanel::ChangeMasterPassword(form) => {
+                view_settings(form, self.config.dark_mode, self.config.accent)
+            }
         };
 
         container(content)
@@ -1377,6 +1397,7 @@ impl MyPassApp {
             .height(Length::Fill)
             .width(Length::Fill);
 
+        let copied_label = self.copied_feedback.map(|(lbl, _)| lbl);
         if let Some(entry) = unlocked
             .selected_entry
             .and_then(|id| unlocked.session.vault().get_entry(id))
@@ -1386,7 +1407,8 @@ impl MyPassApp {
                 view_detail_drawer(
                     entry,
                     unlocked.show_detail_password,
-                    unlocked.confirm_delete
+                    unlocked.confirm_delete,
+                    copied_label,
                 ),
             ]
             .spacing(18)
@@ -1648,7 +1670,17 @@ fn rail_item(
     .spacing(4)
     .align_x(Alignment::Center);
 
-    button(
+    let indicator: Element<'static, Message> = if active {
+        container(Space::with_width(3))
+            .style(theme::rail_indicator_style)
+            .width(3)
+            .height(22)
+            .into()
+    } else {
+        Space::with_width(3).into()
+    };
+
+    let btn = button(
         container(content)
             .width(Length::Fill)
             .center_x(Length::Fill),
@@ -1656,8 +1688,13 @@ fn rail_item(
     .style(theme::rail_nav_button(active))
     .on_press(on_press)
     .width(Length::Fill)
-    .padding([8, 4])
-    .into()
+    .padding([8, 4]);
+
+    row![indicator, btn]
+        .spacing(4)
+        .align_y(Alignment::Center)
+        .width(Length::Fill)
+        .into()
 }
 
 fn view_welcome_banner(unlocked: &UnlockedState) -> Element<'_, Message> {
@@ -2318,11 +2355,12 @@ fn view_note_card(entry: &VaultEntry, selected: bool) -> Element<'_, Message> {
         .into()
 }
 
-fn view_detail_drawer(
-    entry: &VaultEntry,
+fn view_detail_drawer<'a>(
+    entry: &'a VaultEntry,
     show_password: bool,
     confirm_delete: bool,
-) -> Element<'_, Message> {
+    copied_label: Option<&'static str>,
+) -> Element<'a, Message> {
     let is_pure_note = entry.category() == Category::Notes
         && entry.username().is_empty()
         && entry.password().is_empty();
@@ -2334,16 +2372,16 @@ fn view_detail_drawer(
     .spacing(12);
 
     if !is_pure_note {
-        drawer_col = drawer_col.push(view_entry_credentials(entry, show_password));
+        drawer_col = drawer_col.push(view_entry_credentials(entry, show_password, copied_label));
     }
 
-    if let Some(totp_row) = view_totp_section(entry) {
+    if let Some(totp_row) = view_totp_section(entry, copied_label) {
         drawer_col = drawer_col.push(totp_row);
     }
-    if let Some(url_row) = view_entry_url(entry) {
+    if let Some(url_row) = view_entry_url(entry, copied_label) {
         drawer_col = drawer_col.push(url_row);
     }
-    if let Some(notes_row) = view_entry_notes(entry, is_pure_note) {
+    if let Some(notes_row) = view_entry_notes(entry, is_pure_note, copied_label) {
         drawer_col = drawer_col.push(notes_row);
     } else if is_pure_note {
         drawer_col = drawer_col.push(
@@ -2429,22 +2467,34 @@ fn view_drawer_header(entry: &VaultEntry) -> Element<'_, Message> {
     .into()
 }
 
-fn view_entry_url(entry: &VaultEntry) -> Option<Element<'_, Message>> {
+fn view_entry_url<'a>(
+    entry: &'a VaultEntry,
+    copied_label: Option<&'static str>,
+) -> Option<Element<'a, Message>> {
     let url = entry.url()?;
+    let url_copied = copied_label == Some("URL");
     Some(
         container(
             row![
                 column![field_label("WEBSITE"), text(url).size(13)]
                     .spacing(3)
                     .width(Length::Fill),
-                button(text("Copy").size(11).font(theme::FONT_SEMIBOLD))
-                    .style(theme::secondary_button)
-                    .on_press(Message::CopyText {
-                        label: "URL",
-                        value: url.to_owned(),
-                        is_secret: false,
-                    })
-                    .padding([6, 10]),
+                button(
+                    text(if url_copied { "Copied!" } else { "Copy" })
+                        .size(11)
+                        .font(theme::FONT_SEMIBOLD),
+                )
+                .style(if url_copied {
+                    theme::success_button
+                } else {
+                    theme::secondary_button
+                })
+                .on_press(Message::CopyText {
+                    label: "URL",
+                    value: url.to_owned(),
+                    is_secret: false,
+                })
+                .padding([6, 10]),
                 button(text("Open").size(11).font(theme::FONT_SEMIBOLD))
                     .style(theme::secondary_button)
                     .on_press(Message::OpenUrl(url.to_owned()))
@@ -2459,10 +2509,25 @@ fn view_entry_url(entry: &VaultEntry) -> Option<Element<'_, Message>> {
     )
 }
 
-fn view_entry_notes(entry: &VaultEntry, primary_copy: bool) -> Option<Element<'_, Message>> {
+fn view_entry_notes<'a>(
+    entry: &'a VaultEntry,
+    primary_copy: bool,
+    copied_label: Option<&'static str>,
+) -> Option<Element<'a, Message>> {
     let notes = entry.notes()?;
     let label = if primary_copy { "SECURE NOTE" } else { "NOTES" };
-    let copy_btn = if primary_copy {
+    let msg_label = if primary_copy { "Secure Note" } else { "Notes" };
+    let is_copied = copied_label == Some(msg_label);
+    let copy_btn = if is_copied {
+        button(text("Copied!").size(11).font(theme::FONT_SEMIBOLD))
+            .style(theme::success_button)
+            .on_press(Message::CopyText {
+                label: msg_label,
+                value: notes.expose().to_owned(),
+                is_secret: true,
+            })
+            .padding([5, 11])
+    } else if primary_copy {
         button(text("Copy Note").size(11).font(theme::FONT_SEMIBOLD))
             .style(theme::primary_button)
             .on_press(Message::CopyText {
@@ -2501,7 +2566,11 @@ fn view_entry_notes(entry: &VaultEntry, primary_copy: bool) -> Option<Element<'_
     )
 }
 
-fn view_entry_credentials(entry: &VaultEntry, show_password: bool) -> Element<'_, Message> {
+fn view_entry_credentials<'a>(
+    entry: &'a VaultEntry,
+    show_password: bool,
+    copied_label: Option<&'static str>,
+) -> Element<'a, Message> {
     let pw_display = if show_password {
         entry.password().expose()
     } else {
@@ -2510,6 +2579,8 @@ fn view_entry_credentials(entry: &VaultEntry, show_password: bool) -> Element<'_
     let show_btn_label = if show_password { "Hide" } else { "Show" };
     let strength = estimate_strength(entry.password().expose());
     let (strength_color, strength_tint, _) = theme::strength_visuals(strength);
+    let user_copied = copied_label == Some("Username");
+    let pw_copied = copied_label == Some("Password");
 
     column![
         container(
@@ -2525,14 +2596,22 @@ fn view_entry_credentials(entry: &VaultEntry, show_password: bool) -> Element<'_
                 ]
                 .spacing(3)
                 .width(Length::Fill),
-                button(text("Copy").size(11).font(theme::FONT_SEMIBOLD))
-                    .style(theme::secondary_button)
-                    .on_press(Message::CopyText {
-                        label: "Username",
-                        value: entry.username().to_owned(),
-                        is_secret: false,
-                    })
-                    .padding([6, 11]),
+                button(
+                    text(if user_copied { "Copied!" } else { "Copy" })
+                        .size(11)
+                        .font(theme::FONT_SEMIBOLD),
+                )
+                .style(if user_copied {
+                    theme::success_button
+                } else {
+                    theme::secondary_button
+                })
+                .on_press(Message::CopyText {
+                    label: "Username",
+                    value: entry.username().to_owned(),
+                    is_secret: false,
+                })
+                .padding([6, 11]),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -2555,14 +2634,22 @@ fn view_entry_credentials(entry: &VaultEntry, show_password: bool) -> Element<'_
                         .style(theme::secondary_button)
                         .on_press(Message::ToggleDetailPassword)
                         .padding([5, 10]),
-                    button(text("Copy").size(11).font(theme::FONT_SEMIBOLD))
-                        .style(theme::primary_button)
-                        .on_press(Message::CopyText {
-                            label: "Password",
-                            value: entry.password().expose().to_owned(),
-                            is_secret: true,
-                        })
-                        .padding([5, 11]),
+                    button(
+                        text(if pw_copied { "Copied!" } else { "Copy" })
+                            .size(11)
+                            .font(theme::FONT_SEMIBOLD),
+                    )
+                    .style(if pw_copied {
+                        theme::success_button
+                    } else {
+                        theme::primary_button
+                    })
+                    .on_press(Message::CopyText {
+                        label: "Password",
+                        value: entry.password().expose().to_owned(),
+                        is_secret: true,
+                    })
+                    .padding([5, 11]),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -2850,11 +2937,15 @@ fn view_entry_form_optional_fields(form: &EntryForm) -> Element<'_, Message> {
     .into()
 }
 
-fn view_generator(gen_state: &GeneratorState) -> Element<'_, Message> {
+fn view_generator<'a>(
+    gen_state: &'a GeneratorState,
+    copied_label: Option<&'static str>,
+) -> Element<'a, Message> {
     let preview = gen_state
         .generated
         .as_ref()
         .map_or("", SecretString::expose);
+    let gen_copied = copied_label == Some("Generated password");
 
     #[allow(clippy::cast_precision_loss)]
     let len_f32 = gen_state.config.length as f32;
@@ -2905,14 +2996,26 @@ fn view_generator(gen_state: &GeneratorState) -> Element<'_, Message> {
                 .style(theme::secondary_button)
                 .on_press(Message::GeneratePasswordNow)
                 .padding([10, 18]),
-            button(text("Copy Password").size(13).font(theme::FONT_SEMIBOLD))
-                .style(theme::primary_button)
-                .on_press(Message::CopyText {
-                    label: "Generated password",
-                    value: preview.to_owned(),
-                    is_secret: true,
+            button(
+                text(if gen_copied {
+                    "Copied!"
+                } else {
+                    "Copy Password"
                 })
-                .padding([10, 20]),
+                .size(13)
+                .font(theme::FONT_SEMIBOLD),
+            )
+            .style(if gen_copied {
+                theme::success_button
+            } else {
+                theme::primary_button
+            })
+            .on_press(Message::CopyText {
+                label: "Generated password",
+                value: preview.to_owned(),
+                is_secret: true,
+            })
+            .padding([10, 20]),
         ]
         .spacing(10),
     ]
@@ -2968,7 +3071,11 @@ fn view_generator_options(cfg: &PasswordGeneratorConfig) -> Element<'_, Message>
     .into()
 }
 
-fn view_settings(form: &ChangePasswordForm) -> Element<'_, Message> {
+fn view_settings(
+    form: &ChangePasswordForm,
+    dark_mode: bool,
+    active_accent: AccentColor,
+) -> Element<'_, Message> {
     let settings_stack = column![
         row![
             button(text("< Back to Vault").size(12).font(theme::FONT_SEMIBOLD))
@@ -2977,6 +3084,7 @@ fn view_settings(form: &ChangePasswordForm) -> Element<'_, Message> {
                 .padding([6, 10]),
             Space::with_width(Length::Fill),
         ],
+        view_appearance_card(dark_mode, active_accent),
         view_browser_integration_card(form),
         view_master_password_card(form),
         view_about_card(),
@@ -2986,6 +3094,72 @@ fn view_settings(form: &ChangePasswordForm) -> Element<'_, Message> {
     scrollable(settings_stack)
         .style(theme::thin_scrollable)
         .height(Length::Fill)
+        .width(Length::Fill)
+        .into()
+}
+
+fn view_appearance_card(dark_mode: bool, active_accent: AccentColor) -> Element<'static, Message> {
+    let mut swatches = row![].spacing(10);
+    for &accent in AccentColor::all() {
+        let selected = accent == active_accent;
+        swatches = swatches.push(
+            button(
+                row![
+                    container(Space::with_width(12))
+                        .style(theme::swatch_dot_style(accent))
+                        .width(12)
+                        .height(12),
+                    text(accent.label()).size(12).font(if selected {
+                        theme::FONT_BOLD
+                    } else {
+                        theme::FONT_SEMIBOLD
+                    }),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .style(theme::accent_choice_button(accent, selected))
+            .on_press(Message::SelectAccent(accent))
+            .padding([8, 14]),
+        );
+    }
+
+    let card_col = column![
+        row![
+            column![
+                text("Appearance & Accent Theme")
+                    .size(18)
+                    .font(theme::FONT_BOLD),
+                text("Customize light/dark mode and your vault's primary accent color.")
+                    .size(12)
+                    .style(theme::muted_text_style),
+            ]
+            .spacing(3)
+            .width(Length::Fill),
+            button(
+                text(if dark_mode {
+                    "Switch to Light"
+                } else {
+                    "Switch to Dark"
+                })
+                .size(12)
+                .font(theme::FONT_SEMIBOLD),
+            )
+            .style(theme::secondary_button)
+            .on_press(Message::ToggleTheme)
+            .padding([8, 14]),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center),
+        horizontal_rule(1).style(theme::subtle_rule),
+        column![field_label("ACCENT COLOR"), swatches].spacing(8),
+    ]
+    .spacing(12)
+    .max_width(680);
+
+    container(card_col)
+        .style(theme::card_style)
+        .padding(24)
         .width(Length::Fill)
         .into()
 }
@@ -3283,8 +3457,12 @@ fn view_strength_meter(password: &str) -> Element<'_, Message> {
     .into()
 }
 
-fn view_totp_section(entry: &VaultEntry) -> Option<Element<'_, Message>> {
+fn view_totp_section<'a>(
+    entry: &'a VaultEntry,
+    copied_label: Option<&'static str>,
+) -> Option<Element<'a, Message>> {
     let secret = entry.totp_secret()?;
+    let totp_copied = copied_label == Some("2FA Code");
     match current_totp(secret.expose()) {
         Ok(totp) => {
             #[allow(clippy::cast_precision_loss)]
@@ -3319,14 +3497,22 @@ fn view_totp_section(entry: &VaultEntry) -> Option<Element<'_, Message>> {
                                 theme::muted_pill_style
                             })
                             .padding([4, 8]),
-                            button(text("Copy").size(11).font(theme::FONT_SEMIBOLD))
-                                .style(theme::secondary_button)
-                                .on_press(Message::CopyText {
-                                    label: "2FA Code",
-                                    value: totp.code,
-                                    is_secret: true,
-                                })
-                                .padding([6, 11]),
+                            button(
+                                text(if totp_copied { "Copied!" } else { "Copy" })
+                                    .size(11)
+                                    .font(theme::FONT_SEMIBOLD),
+                            )
+                            .style(if totp_copied {
+                                theme::success_button
+                            } else {
+                                theme::secondary_button
+                            })
+                            .on_press(Message::CopyText {
+                                label: "2FA Code",
+                                value: totp.code,
+                                is_secret: true,
+                            })
+                            .padding([6, 11]),
                         ]
                         .spacing(8)
                         .align_y(Alignment::Center),
