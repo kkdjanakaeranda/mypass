@@ -172,35 +172,126 @@ pub fn card_style(theme: &Theme) -> container::Style {
     }
 }
 
-/// Prominent centered card style for the lock screen and hero empty states.
+/// Full-height left brand hero panel for the edge-to-edge split opening screen.
 #[must_use]
-pub fn elevated_card_style(theme: &Theme) -> container::Style {
+pub fn auth_hero_left_style(theme: &Theme) -> container::Style {
+    if matches!(theme, Theme::Dark) {
+        container::Style {
+            background: Some(Color::from_rgb8(17, 24, 39).into()),
+            text_color: Some(Color::from_rgb8(241, 245, 249)),
+            ..Default::default()
+        }
+    } else {
+        container::Style {
+            background: Some(Color::from_rgb8(242, 92, 84).into()),
+            text_color: Some(Color::WHITE),
+            ..Default::default()
+        }
+    }
+}
+
+/// Full-height right unlock canvas for the edge-to-edge split opening screen.
+#[must_use]
+pub fn auth_hero_right_style(theme: &Theme) -> container::Style {
     let p = Palette::from_theme(theme);
     container::Style {
-        background: Some(p.card_bg.into()),
+        background: Some(
+            if matches!(theme, Theme::Dark) {
+                p.app_bg
+            } else {
+                Color::WHITE
+            }
+            .into(),
+        ),
         text_color: Some(p.text),
+        ..Default::default()
+    }
+}
+
+/// Soft circular halo behind the large brand logo on the opening screen hero.
+#[must_use]
+pub fn auth_hero_halo_style(theme: &Theme) -> container::Style {
+    let bg = if matches!(theme, Theme::Dark) {
+        Color::from_rgba8(242, 92, 84, 0.14)
+    } else {
+        Color::from_rgba8(255, 255, 255, 0.20)
+    };
+    container::Style {
+        background: Some(bg.into()),
         border: Border {
-            color: p.card_border,
-            width: 1.2,
-            radius: 18.0.into(),
+            radius: 999.0.into(),
+            ..Default::default()
         },
         ..Default::default()
     }
 }
 
-/// Soft inset brand panel for the left half of the split opening screen.
+/// Subtle translucent pill badge on the left brand hero panel.
 #[must_use]
-pub fn auth_brand_panel_style(theme: &Theme) -> container::Style {
-    let p = Palette::from_theme(theme);
-    container::Style {
-        background: Some(p.field_bg.into()),
-        text_color: Some(p.text),
-        border: Border {
-            color: p.subtle_border,
-            width: 1.0,
-            radius: 14.0.into(),
-        },
-        ..Default::default()
+pub fn auth_hero_pill_style(theme: &Theme) -> container::Style {
+    if matches!(theme, Theme::Dark) {
+        let p = Palette::from_theme(theme);
+        container::Style {
+            background: Some(p.accent_soft.into()),
+            text_color: Some(p.accent),
+            border: Border {
+                radius: 999.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    } else {
+        container::Style {
+            background: Some(Color::from_rgba8(255, 255, 255, 0.22).into()),
+            text_color: Some(Color::WHITE),
+            border: Border {
+                radius: 999.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+}
+
+/// Muted secondary text on the left brand hero panel.
+#[must_use]
+pub fn auth_hero_subtext_style(theme: &Theme) -> text::Style {
+    if matches!(theme, Theme::Dark) {
+        text::Style {
+            color: Some(Color::from_rgb8(148, 163, 184)),
+        }
+    } else {
+        text::Style {
+            color: Some(Color::from_rgba8(255, 255, 255, 0.85)),
+        }
+    }
+}
+
+/// Subtle ghost link button on the left brand hero panel.
+#[must_use]
+pub fn auth_hero_link_button(theme: &Theme, status: button::Status) -> button::Style {
+    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    if matches!(theme, Theme::Dark) {
+        let p = Palette::from_theme(theme);
+        button::Style {
+            background: hovered.then_some(p.hover_bg.into()),
+            text_color: p.accent,
+            border: Border {
+                radius: 8.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    } else {
+        button::Style {
+            background: hovered.then_some(Color::from_rgba8(255, 255, 255, 0.18).into()),
+            text_color: Color::WHITE,
+            border: Border {
+                radius: 8.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
     }
 }
 
