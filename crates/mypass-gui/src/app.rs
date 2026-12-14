@@ -20,6 +20,7 @@ use mypass_core::{
 use rfd::FileDialog;
 use zeroize::Zeroize;
 
+use crate::brands;
 use crate::browser_bridge::{self, BridgeStatus};
 use crate::config::AppConfig;
 use crate::icons::{self, Icon};
@@ -2223,16 +2224,37 @@ fn view_entry_card(entry: &VaultEntry, selected: bool) -> Element<'_, Message> {
         );
     }
 
-    let wordmark = container(
-        text(entry.title())
-            .size(21)
-            .font(theme::FONT_BOLD)
-            .color(brand_col),
-    )
-    .width(Length::Fill)
-    .height(74)
-    .center_x(Length::Fill)
-    .center_y(74);
+    let brand_visual: Element<'_, Message> =
+        if let Some(brand) = brands::detect(entry.title(), entry.url()) {
+            row![
+                brands::view(brand, 30),
+                text(entry.title())
+                    .size(19)
+                    .font(theme::FONT_BOLD)
+                    .color(brand_col),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            let initial = first_initial(entry.title());
+            row![
+                avatar_box(&initial, entry.title(), 32, 14),
+                text(entry.title())
+                    .size(18)
+                    .font(theme::FONT_BOLD)
+                    .color(brand_col),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into()
+        };
+
+    let wordmark = container(brand_visual)
+        .width(Length::Fill)
+        .height(74)
+        .center_x(Length::Fill)
+        .center_y(74);
 
     let footer = column![
         text(domain_line).size(13).font(theme::FONT_BOLD),
@@ -2362,9 +2384,16 @@ fn view_drawer_header(entry: &VaultEntry) -> Element<'_, Message> {
         "Favorite"
     };
 
+    let header_icon: Element<'_, Message> =
+        if let Some(brand) = brands::detect(entry.title(), entry.url()) {
+            brands::view(brand, 40)
+        } else {
+            avatar_box(&initial, entry.title(), 42, 16)
+        };
+
     column![
         row![
-            avatar_box(&initial, entry.title(), 42, 16),
+            header_icon,
             column![
                 text(entry.title()).size(18).font(theme::FONT_BOLD),
                 container(
