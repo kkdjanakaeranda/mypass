@@ -139,3 +139,32 @@ pub fn view<'a, Message: 'a>(icon: Icon, size: u16, color: Color) -> Element<'a,
         .style(move |_theme, _status| svg::Style { color: Some(color) })
         .into()
 }
+
+/// Renders a crisp circular SVG donut progress ring for a 0..=100 security health score.
+#[must_use]
+pub fn health_ring<'a, Message: 'a>(score: u8, size: u16, dark_mode: bool) -> Element<'a, Message> {
+    let clamped = score.min(100);
+    let circumference = 2.0 * std::f32::consts::PI * 18.0;
+    let filled = circumference * (f32::from(clamped) / 100.0);
+    let remaining = (circumference - filled).max(0.0);
+
+    let ring_hex = match clamped {
+        80..=100 => "#22C55E",
+        50..=79 => "#F59E0B",
+        _ => "#EF4444",
+    };
+    let track_hex = if dark_mode { "#2A364E" } else { "#E2E8F0" };
+
+    let svg_markup = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <circle cx="24" cy="24" r="18" fill="none" stroke="{track_hex}" stroke-width="4.5"/>
+  <circle cx="24" cy="24" r="18" fill="none" stroke="{ring_hex}" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="{filled:.2} {remaining:.2}" transform="rotate(-90 24 24)"/>
+</svg>"#
+    );
+
+    let dim = f32::from(size);
+    svg(svg::Handle::from_memory(svg_markup.into_bytes()))
+        .width(dim)
+        .height(dim)
+        .into()
+}

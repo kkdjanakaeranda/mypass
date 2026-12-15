@@ -1096,6 +1096,18 @@ pub fn nav_button(active: bool) -> impl Fn(&Theme, button::Status) -> button::St
     }
 }
 
+/// Thin brand-colored accent bar along the top of a vault credential card.
+pub fn brand_strip_style(color: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(color.into()),
+        border: Border {
+            radius: 999.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
 /// Clean brand card tile button in the 3-column vault dashboard grid.
 pub fn grid_card_button(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme, status| {
@@ -1159,6 +1171,23 @@ pub fn thin_scrollable(theme: &Theme, status: scrollable::Status) -> scrollable:
         vertical_rail: rail,
         horizontal_rail: rail,
         gap: None,
+    }
+}
+
+/// Selectable vault card container style with accent border when active.
+pub fn selectable_card_style(selected: bool) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        let p = Palette::from_theme(theme);
+        container::Style {
+            background: Some(p.card_bg.into()),
+            text_color: Some(p.text),
+            border: Border {
+                color: if selected { p.accent } else { p.card_border },
+                width: if selected { 1.8 } else { 1.0 },
+                radius: 13.0.into(),
+            },
+            ..Default::default()
+        }
     }
 }
 

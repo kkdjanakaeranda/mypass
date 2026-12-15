@@ -1461,7 +1461,11 @@ impl MyPassApp {
             if self.config.show_welcome_banner {
                 left_col = left_col.push(view_welcome_banner(unlocked));
             }
-            left_col = left_col.push(view_dashboard_home(unlocked, columns_count));
+            left_col = left_col.push(view_dashboard_home(
+                unlocked,
+                columns_count,
+                self.config.dark_mode,
+            ));
         } else {
             left_col = left_col.push(view_card_grid_panel(unlocked, columns_count));
         }
@@ -1859,12 +1863,16 @@ fn filtered_entries(unlocked: &UnlockedState) -> Vec<&VaultEntry> {
     list
 }
 
-fn view_dashboard_home(unlocked: &UnlockedState, columns_count: usize) -> Element<'_, Message> {
+fn view_dashboard_home(
+    unlocked: &UnlockedState,
+    columns_count: usize,
+    dark_mode: bool,
+) -> Element<'_, Message> {
     let entries = unlocked.session.vault().entries();
     let report = audit_vault(unlocked.session.vault());
 
     let mut home_col = column![
-        view_dashboard_kpi_row(entries, report.health_score),
+        view_dashboard_kpi_row(entries, report.health_score, dark_mode),
         view_dashboard_quick_actions(unlocked.bridge_configured),
     ]
     .spacing(16)
@@ -1924,7 +1932,11 @@ fn view_dashboard_home(unlocked: &UnlockedState, columns_count: usize) -> Elemen
     home_col.into()
 }
 
-fn view_dashboard_kpi_row(entries: &[VaultEntry], health_score: u8) -> Element<'_, Message> {
+fn view_dashboard_kpi_row(
+    entries: &[VaultEntry],
+    health_score: u8,
+    dark_mode: bool,
+) -> Element<'_, Message> {
     let notes_count = entries
         .iter()
         .filter(|e| e.category() == Category::Notes)
@@ -1934,22 +1946,27 @@ fn view_dashboard_kpi_row(entries: &[VaultEntry], health_score: u8) -> Element<'
     let (score_color, _) = theme::health_score_colors(health_score);
 
     let health_card = button(
-        column![
-            field_label("SECURITY SCORE"),
-            text(format!("{health_score} / 100"))
-                .size(22)
-                .font(theme::FONT_BOLD)
-                .color(score_color),
-            progress_bar(0.0..=100.0, f32::from(health_score))
-                .style(theme::colored_bar(score_color))
-                .height(5),
+        row![
+            icons::health_ring(health_score, 52, dark_mode),
+            column![
+                field_label("SECURITY SCORE"),
+                text(format!("{health_score} / 100"))
+                    .size(20)
+                    .font(theme::FONT_BOLD)
+                    .color(score_color),
+                text("Click for Audit >")
+                    .size(10)
+                    .style(theme::muted_text_style),
+            ]
+            .spacing(3),
         ]
-        .spacing(6),
+        .spacing(12)
+        .align_y(Alignment::Center),
     )
     .style(theme::grid_card_button(false))
     .on_press(Message::OpenHealthAudit)
     .width(Length::Fill)
-    .padding(16);
+    .padding(14);
 
     let logins_card = button(
         column![
@@ -2335,53 +2352,90 @@ fn view_entry_card(entry: &VaultEntry, selected: bool) -> Element<'_, Message> {
         );
     }
 
-    let brand_visual: Element<'_, Message> =
-        if let Some(brand) = brands::detect(entry.title(), entry.url()) {
-            row![
-                brands::view(brand, 30),
-                text(entry.title())
-                    .size(19)
-                    .font(theme::FONT_BOLD)
-                    .color(brand_col),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center)
-            .into()
-        } else {
-            let initial = first_initial(entry.title());
-            row![
-                avatar_box(&initial, entry.title(), 32, 14),
-                text(entry.title())
-                    .size(18)
-                    .font(theme::FONT_BOLD)
-                    .color(brand_col),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center)
-            .into()
-        };
-
-    let wordmark = container(brand_visual)
+    let wordmark = container(view_card_brand_visual(entry, brand_col))
         .width(Length::Fill)
-        .height(74)
+        .height(68)
         .center_x(Length::Fill)
-        .center_y(74);
+        .center_y(68);
 
-    let footer = column![
-        text(domain_line).size(13).font(theme::FONT_BOLD),
-        text(username_line).size(11).style(theme::muted_text_style),
-    ]
-    .spacing(2)
-    .width(Length::Fill);
-
-    let card_body = column![top_badges, wordmark, footer].spacing(4);
-
-    button(card_body)
-        .style(theme::grid_card_button(selected))
+    let main_click = button(column![top_badges, wordmark].spacing(4))
+        .style(theme::ghost_button)
         .on_press(Message::SelectEntry(entry.id()))
         .width(Length::Fill)
-        .padding(14)
+        .padding([10, 12]);
+
+    let footer = container(
+        row![
+            button(
+                column![
+                    text(domain_line).size(13).font(theme::FONT_BOLD),
+                    text(username_line).size(11).style(theme::muted_text_style),
+                ]
+                .spacing(2)
+                .width(Length::Fill),
+            )
+            .style(theme::ghost_button)
+            .on_press(Message::SelectEntry(entry.id()))
+            .width(Length::Fill)
+            .padding([2, 2]),
+            button(text("Copy").size(10).font(theme::FONT_SEMIBOLD))
+                .style(theme::secondary_button)
+                .on_press(Message::CopyText {
+                    label: "Password",
+                    value: entry.password().expose().to_owned(),
+                    is_secret: true,
+                })
+                .padding([5, 9]),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    )
+    .padding([8, 12])
+    .width(Length::Fill);
+
+    let accent_strip = container(Space::with_height(3))
+        .style(theme::brand_strip_style(brand_col))
+        .width(Length::Fill);
+
+    container(
+        column![
+            accent_strip,
+            main_click,
+            horizontal_rule(1).style(theme::subtle_rule),
+            footer,
+        ]
+        .width(Length::Fill),
+    )
+    .style(theme::selectable_card_style(selected))
+    .width(Length::Fill)
+    .into()
+}
+
+fn view_card_brand_visual(entry: &VaultEntry, brand_col: iced::Color) -> Element<'_, Message> {
+    if let Some(brand) = brands::detect(entry.title(), entry.url()) {
+        row![
+            brands::view(brand, 30),
+            text(entry.title())
+                .size(19)
+                .font(theme::FONT_BOLD)
+                .color(brand_col),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center)
         .into()
+    } else {
+        let initial = first_initial(entry.title());
+        row![
+            avatar_box(&initial, entry.title(), 32, 14),
+            text(entry.title())
+                .size(18)
+                .font(theme::FONT_BOLD)
+                .color(brand_col),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .into()
+    }
 }
 
 fn view_note_card(entry: &VaultEntry, selected: bool) -> Element<'_, Message> {
