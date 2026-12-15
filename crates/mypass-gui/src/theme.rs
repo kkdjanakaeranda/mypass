@@ -200,6 +200,49 @@ pub fn rail_style(theme: &Theme) -> container::Style {
     }
 }
 
+/// Integrated frameless window titlebar style matching the active theme.
+#[must_use]
+pub fn titlebar_style(theme: &Theme) -> container::Style {
+    let p = Palette::from_theme(theme);
+    container::Style {
+        background: Some(p.sidebar_bg.into()),
+        text_color: Some(p.text),
+        ..Default::default()
+    }
+}
+
+/// Window control button (minimize / maximize) on the custom titlebar.
+#[must_use]
+pub fn window_ctrl_button(theme: &Theme, status: button::Status) -> button::Style {
+    let p = Palette::from_theme(theme);
+    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    button::Style {
+        background: hovered.then_some(p.hover_bg.into()),
+        text_color: if hovered { p.text } else { p.muted_text },
+        border: Border {
+            radius: 6.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// Close window button on the custom titlebar (turns red on hover).
+#[must_use]
+pub fn window_close_button(theme: &Theme, status: button::Status) -> button::Style {
+    let p = Palette::from_theme(theme);
+    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    button::Style {
+        background: hovered.then_some(p.danger.into()),
+        text_color: if hovered { Color::WHITE } else { p.muted_text },
+        border: Border {
+            radius: 6.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
 /// Pure white/elevated rounded search bar wrapper.
 #[must_use]
 pub fn search_box_style(theme: &Theme) -> container::Style {

@@ -26,6 +26,7 @@ fn main() -> iced::Result {
         .window(window::Settings {
             size: Size::new(1160.0, 740.0),
             min_size: Some(Size::new(900.0, 580.0)),
+            decorations: false,
             icon,
             ..window::Settings::default()
         })

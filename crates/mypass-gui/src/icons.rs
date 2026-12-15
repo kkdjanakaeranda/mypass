@@ -31,6 +31,12 @@ pub enum Icon {
     Settings,
     /// Magnifying glass icon for Search input.
     Search,
+    /// Minimize window dash icon.
+    WinMinimize,
+    /// Maximize / restore window square icon.
+    WinMaximize,
+    /// Close window cross icon.
+    WinClose,
 }
 
 const SVG_DASHBOARD: &[u8] =
@@ -94,6 +100,19 @@ const SVG_SEARCH: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
   <line x1="20" y1="20" x2="16.65" y2="16.65"/>
 </svg>"#;
 
+const SVG_WIN_MINIMIZE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+  <line x1="5" y1="12" x2="19" y2="12"/>
+</svg>"#;
+
+const SVG_WIN_MAXIMIZE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="5" y="5" width="14" height="14" rx="2"/>
+</svg>"#;
+
+const SVG_WIN_CLOSE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+  <line x1="6" y1="6" x2="18" y2="18"/>
+  <line x1="18" y1="6" x2="6" y2="18"/>
+</svg>"#;
+
 /// Renders an [`Icon`] at `size x size` logical pixels tinted with `color`.
 #[must_use]
 pub fn view<'a, Message: 'a>(icon: Icon, size: u16, color: Color) -> Element<'a, Message> {
@@ -109,6 +128,9 @@ pub fn view<'a, Message: 'a>(icon: Icon, size: u16, color: Color) -> Element<'a,
         Icon::Audit => SVG_AUDIT,
         Icon::Settings => SVG_SETTINGS,
         Icon::Search => SVG_SEARCH,
+        Icon::WinMinimize => SVG_WIN_MINIMIZE,
+        Icon::WinMaximize => SVG_WIN_MAXIMIZE,
+        Icon::WinClose => SVG_WIN_CLOSE,
     };
     let dim = f32::from(size);
     svg(svg::Handle::from_memory(bytes))

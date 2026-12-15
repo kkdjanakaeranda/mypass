@@ -8,10 +8,10 @@ use std::time::Duration;
 use arboard::Clipboard;
 use iced::keyboard::{self, key::Named, Key, Modifiers};
 use iced::widget::{
-    button, checkbox, column, container, horizontal_rule, pick_list, progress_bar, row, scrollable,
-    slider, text, text_editor, text_input, vertical_rule, Space,
+    button, checkbox, column, container, horizontal_rule, mouse_area, pick_list, progress_bar, row,
+    scrollable, slider, text, text_editor, text_input, vertical_rule, Space,
 };
-use iced::{Alignment, Element, Length, Subscription, Task, Theme};
+use iced::{window, Alignment, Element, Length, Subscription, Task, Theme};
 use mypass_core::{
     audit_vault, current_totp, estimate_strength, generate_password, AtomicFileStorage, Category,
     EntryId, EntryUpdate, KdfParams, PasswordGeneratorConfig, SecretString, VaultEntry,
@@ -286,6 +286,12 @@ pub enum Message {
     ConnectBrowserBridge,
     OpenExtensionFolder,
 
+    // Window chrome controls (frameless titlebar)
+    DragWindow,
+    MinimizeWindow,
+    ToggleMaximizeWindow,
+    CloseWindow,
+
     // Background 1-second tick for auto-lock, toast fade & clipboard auto-clear
     Tick,
 }
@@ -400,6 +406,14 @@ impl MyPassApp {
                 is_secret,
             } => self.handle_copy(label, value, is_secret),
             Message::OpenUrl(url) => self.handle_open_url(&url),
+            Message::DragWindow => return window::get_latest().and_then(window::drag),
+            Message::MinimizeWindow => {
+                return window::get_latest().and_then(|id| window::minimize(id, true));
+            }
+            Message::ToggleMaximizeWindow => {
+                return window::get_latest().and_then(window::toggle_maximize);
+            }
+            Message::CloseWindow => return window::get_latest().and_then(window::close),
             Message::Shortcut(action) => return self.handle_shortcut(action),
             _ => match &mut self.screen {
                 Screen::Locked(_) => self.update_locked(message),
@@ -1045,11 +1059,71 @@ impl MyPassApp {
             Space::with_height(0).into()
         };
 
-        container(column![body, status_bar].height(Length::Fill))
-            .style(theme::app_bg_style)
+        let titlebar = self.view_window_titlebar();
+
+        container(
+            column![
+                titlebar,
+                horizontal_rule(1).style(theme::subtle_rule),
+                body,
+                status_bar,
+            ]
+            .height(Length::Fill),
+        )
+        .style(theme::app_bg_style)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+    }
+
+    fn view_window_titlebar(&self) -> Element<'_, Message> {
+        let palette = theme::Palette::from_theme(&self.theme());
+        let title_str = self.title();
+
+        let drag_region = mouse_area(
+            container(
+                row![
+                    brand_logo(18),
+                    text(title_str).size(12).font(theme::FONT_SEMIBOLD),
+                    Space::with_width(Length::Fill),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
             .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+            .height(34)
+            .padding([0, 12])
+            .align_y(Alignment::Center),
+        )
+        .on_press(Message::DragWindow);
+
+        let controls = row![
+            button(icons::view(Icon::WinMinimize, 13, palette.muted_text))
+                .style(theme::window_ctrl_button)
+                .on_press(Message::MinimizeWindow)
+                .padding([6, 10]),
+            button(icons::view(Icon::WinMaximize, 12, palette.muted_text))
+                .style(theme::window_ctrl_button)
+                .on_press(Message::ToggleMaximizeWindow)
+                .padding([6, 10]),
+            button(icons::view(Icon::WinClose, 13, palette.muted_text))
+                .style(theme::window_close_button)
+                .on_press(Message::CloseWindow)
+                .padding([6, 11]),
+        ]
+        .spacing(2)
+        .align_y(Alignment::Center);
+
+        container(
+            row![drag_region, controls]
+                .align_y(Alignment::Center)
+                .width(Length::Fill),
+        )
+        .style(theme::titlebar_style)
+        .width(Length::Fill)
+        .height(36)
+        .padding([0, 6])
+        .into()
     }
 
     fn view_locked<'a>(&'a self, locked: &'a LockedState) -> Element<'a, Message> {
