@@ -1,0 +1,46 @@
+name: Release Windows Installer
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run workspace tests
+        run: cargo test --workspace
+
+      - name: Build Rust release binaries
+        run: cargo build --release --workspace
+
+      - name: Build Windows Installer
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\scripts\build-installer.ps1
+          $builtExe = Get-ChildItem -Path "installer-dist" -Filter "MyPass-Setup-*.exe" | Select-Object -First 1
+          if (-not $builtExe) {
+            throw "Installer executable not found in installer-dist/"
+          }
+          Copy-Item $builtExe.FullName "installer-dist\MyPass-Setup.exe" -Force
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            installer-dist/MyPass-Setup.exe
+            installer-dist/MyPass-Setup-*.exe
