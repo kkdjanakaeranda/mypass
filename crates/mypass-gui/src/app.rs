@@ -13,9 +13,9 @@ use iced::widget::{
 };
 use iced::{window, Alignment, Element, Length, Subscription, Task, Theme};
 use mypass_core::{
-    audit_vault, current_totp, estimate_strength, generate_password, AtomicFileStorage, Category,
-    EntryId, EntryUpdate, KdfParams, PasswordGeneratorConfig, SecretString, VaultEntry,
-    VaultSession, VaultStorage,
+    audit_vault, current_totp, estimate_strength, export_google_csv, generate_password,
+    AtomicFileStorage, Category, EntryId, EntryUpdate, KdfParams, PasswordGeneratorConfig,
+    SecretString, VaultEntry, VaultSession, VaultStorage,
 };
 use rfd::FileDialog;
 use zeroize::Zeroize;
@@ -291,6 +291,10 @@ pub enum Message {
     BrowserExtensionIdChanged(String),
     ConnectBrowserBridge,
     OpenExtensionFolder,
+
+    // Google Chrome CSV Import & Export
+    ImportChromeCsv,
+    ExportChromeCsv,
 
     // Window chrome controls (frameless titlebar)
     DragWindow,
@@ -782,6 +786,57 @@ impl MyPassApp {
                         }
                     } else {
                         self.set_error("Could not locate extensions/mypass-browser folder.");
+                    }
+                }
+            }
+            Message::ImportChromeCsv => {
+                let picked = FileDialog::new()
+                    .set_title("Import Passwords from Google Chrome CSV")
+                    .add_filter("CSV Files", &["csv"])
+                    .pick_file();
+                if let Some(path) = picked {
+                    match std::fs::read_to_string(&path) {
+                        Ok(mut raw) => {
+                            let res = unlocked.session.import_google_csv(&raw);
+                            raw.zeroize();
+                            match res {
+                                Ok(summary) => {
+                                    let msg = if summary.skipped_duplicates > 0 {
+                                        format!(
+                                            "Imported {} password(s) from CSV ({} duplicate(s) skipped).",
+                                            summary.imported, summary.skipped_duplicates
+                                        )
+                                    } else {
+                                        format!(
+                                            "Imported {} password(s) from CSV.",
+                                            summary.imported
+                                        )
+                                    };
+                                    self.set_info(msg);
+                                }
+                                Err(err) => self.set_error(format!("Import failed: {err}")),
+                            }
+                        }
+                        Err(err) => self.set_error(format!("Could not read CSV file: {err}")),
+                    }
+                }
+            }
+            Message::ExportChromeCsv => {
+                let picked = FileDialog::new()
+                    .set_title("Export Passwords to Google Chrome CSV")
+                    .set_file_name("mypass-passwords.csv")
+                    .add_filter("CSV Files", &["csv"])
+                    .save_file();
+                if let Some(path) = picked {
+                    let (csv_buf, count) = export_google_csv(unlocked.session.vault());
+                    match std::fs::write(&path, csv_buf.as_bytes()) {
+                        Ok(()) => {
+                            let filename = file_label(&path);
+                            self.set_info(format!(
+                                "Exported {count} password(s) to {filename} (Google Chrome CSV)."
+                            ));
+                        }
+                        Err(err) => self.set_error(format!("Export failed: {err}")),
                     }
                 }
             }
@@ -3464,6 +3519,7 @@ fn view_settings(
         ],
         view_appearance_card(dark_mode, active_accent),
         view_browser_integration_card(form),
+        view_import_export_card(),
         view_master_password_card(form),
         view_about_card(),
     ]
@@ -3536,6 +3592,66 @@ fn view_appearance_card(dark_mode: bool, active_accent: AccentColor) -> Element<
     .max_width(680);
 
     container(card_col)
+        .style(theme::card_style)
+        .padding(24)
+        .width(Length::Fill)
+        .into()
+}
+
+fn view_import_export_card() -> Element<'static, Message> {
+    let col = column![
+        column![
+            text("Import & Export Passwords (Google Chrome CSV)")
+                .size(20)
+                .font(theme::FONT_BOLD),
+            text("Move logins between Google Chrome, Edge, Brave, and MyPass using standard Chrome CSV format (name,url,username,password,note).")
+                .size(12)
+                .style(theme::muted_text_style),
+        ]
+        .spacing(3),
+        horizontal_rule(1).style(theme::subtle_rule),
+        row![
+            column![
+                text("Import from Google Chrome / Edge")
+                    .size(13)
+                    .font(theme::FONT_SEMIBOLD),
+                text("Automatically skips duplicate entries and encrypts imported logins into your vault.")
+                    .size(11)
+                    .style(theme::muted_text_style),
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+            button(text("Import CSV...").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::primary_button)
+                .on_press(Message::ImportChromeCsv)
+                .padding([8, 16]),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center),
+        horizontal_rule(1).style(theme::subtle_rule),
+        row![
+            column![
+                text("Export to Google Chrome CSV")
+                    .size(13)
+                    .font(theme::FONT_SEMIBOLD),
+                text("Warning: Exported CSV files are unencrypted plaintext. Keep safe or delete after importing.")
+                    .size(11)
+                    .style(theme::muted_text_style),
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+            button(text("Export CSV...").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::secondary_button)
+                .on_press(Message::ExportChromeCsv)
+                .padding([8, 16]),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center),
+    ]
+    .spacing(12)
+    .max_width(640);
+
+    container(col)
         .style(theme::card_style)
         .padding(24)
         .width(Length::Fill)

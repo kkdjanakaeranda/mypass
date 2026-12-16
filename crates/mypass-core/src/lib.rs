@@ -5,6 +5,7 @@
 
 pub mod audit;
 pub mod crypto;
+pub mod csv_io;
 pub mod error;
 pub mod model;
 pub mod session;
@@ -16,6 +17,7 @@ pub use crypto::{
     estimate_strength, generate_password, open_vault, seal_vault, seal_vault_with_key, KdfParams,
     MasterKey, PasswordGeneratorConfig, PasswordStrength, VaultHeader,
 };
+pub use csv_io::{export_google_csv, parse_google_csv, CsvImportSummary, ParsedCsvImport};
 pub use error::{VaultError, VaultResult};
 pub use model::{Category, EntryId, SecretString, Vault, VaultEntry};
 pub use session::{EntryUpdate, SessionState, VaultSession};

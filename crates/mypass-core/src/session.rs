@@ -10,6 +10,7 @@ use crate::crypto::{
     derive_key, open_vault, open_vault_with_key, seal_vault, seal_vault_with_key, KdfParams,
     MasterKey, VaultHeader,
 };
+use crate::csv_io::{is_duplicate_entry, parse_google_csv, CsvImportSummary};
 use crate::error::{VaultError, VaultResult};
 use crate::model::{Category, EntryId, SecretString, Vault, VaultEntry};
 use crate::storage::VaultStorage;
@@ -235,6 +236,37 @@ impl<S: VaultStorage> VaultSession<S> {
         }
     }
 
+    /// Imports credentials from a Google Chrome / Edge / Brave CSV string, skipping duplicates,
+    /// and persists the vault once atomically.
+    ///
+    /// # Errors
+    /// Returns [`VaultError::InvalidFormat`] if the CSV header is invalid, or storage errors
+    /// if persisting the updated vault fails.
+    pub fn import_google_csv(&mut self, csv_text: &str) -> VaultResult<CsvImportSummary> {
+        let parsed = parse_google_csv(csv_text)?;
+        let mut imported = 0_usize;
+        let mut skipped_duplicates = 0_usize;
+
+        for entry in parsed.entries {
+            if is_duplicate_entry(&self.vault, &entry) {
+                skipped_duplicates += 1;
+            } else {
+                self.vault.add_entry(entry);
+                imported += 1;
+            }
+        }
+
+        if imported > 0 {
+            self.persist()?;
+        }
+
+        Ok(CsvImportSummary {
+            imported,
+            skipped_duplicates,
+            skipped_invalid: parsed.skipped_invalid,
+        })
+    }
+
     /// Reloads and re-authenticates the vault from backing storage using the session's [`MasterKey`].
     ///
     /// Picks up changes written by another local process (e.g., `mypass-host` browser extension).
@@ -421,6 +453,31 @@ mod tests {
             session_a.vault().get_entry(added_id).map(VaultEntry::title),
             Some("BrowserSaved")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn import_google_csv_persists_entries_and_skips_duplicates() -> VaultResult<()> {
+        let storage = InMemoryStorage::new();
+        let master = SecretString::new("Master!123");
+        let mut session = VaultSession::create_new(storage, &master, KdfParams::FAST_FOR_TESTS)?;
+
+        let csv = "name,url,username,password,note\nGitHub,https://github.com,dev@example.com,GhPass!1,work\nFacebook,https://facebook.com,me@fb.com,FbPass!2,\n";
+        let first = session.import_google_csv(csv)?;
+        assert_eq!(first.imported, 2);
+        assert_eq!(first.skipped_duplicates, 0);
+        assert_eq!(session.vault().len(), 2);
+
+        // Re-importing the exact same CSV skips both duplicates
+        let second = session.import_google_csv(csv)?;
+        assert_eq!(second.imported, 0);
+        assert_eq!(second.skipped_duplicates, 2);
+        assert_eq!(session.vault().len(), 2);
+
+        // Persisted across lock/unlock
+        let storage = session.lock();
+        let reopened = VaultSession::unlock(storage, &master)?;
+        assert_eq!(reopened.vault().len(), 2);
         Ok(())
     }
 }
