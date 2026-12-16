@@ -281,6 +281,22 @@ pub fn open_vault(
     master_password: &SecretString,
 ) -> VaultResult<(Vault, VaultHeader, MasterKey)> {
     let header = VaultHeader::from_bytes(data)?;
+    let key = derive_key(master_password, &header.salt, header.kdf)?;
+    let (vault, verified_header) = open_vault_with_key(data, &key)?;
+    Ok((vault, verified_header, key))
+}
+
+/// Decrypts and authenticates a `.mypass` binary payload using an already-derived [`MasterKey`].
+///
+/// Useful for reloading a vault modified by another local process (such as the browser host)
+/// without re-running Argon2id. Returns [`VaultError::AuthenticationFailed`] if the vault's
+/// master password/salt was rotated externally.
+///
+/// # Errors
+/// Returns [`VaultError::InvalidFormat`] if the header/payload is malformed, or
+/// [`VaultError::AuthenticationFailed`] if decryption/authentication fails.
+pub fn open_vault_with_key(data: &[u8], key: &MasterKey) -> VaultResult<(Vault, VaultHeader)> {
+    let header = VaultHeader::from_bytes(data)?;
     let ciphertext = data
         .get(HEADER_LEN..)
         .ok_or_else(|| VaultError::InvalidFormat("missing ciphertext payload".to_owned()))?;
@@ -290,7 +306,6 @@ pub fn open_vault(
         ));
     }
 
-    let key = derive_key(master_password, &header.salt, header.kdf)?;
     let header_bytes = header.to_bytes();
     let cipher = XChaCha20Poly1305::new(key.as_bytes().into());
     let nonce = XNonce::from_slice(&header.nonce);
@@ -308,7 +323,7 @@ pub fn open_vault(
     );
 
     let vault: Vault = serde_json::from_slice(plaintext.as_slice())?;
-    Ok((vault, header, key))
+    Ok((vault, header))
 }
 
 /// Configuration for CSPRNG password generation.

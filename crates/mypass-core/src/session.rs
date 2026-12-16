@@ -7,7 +7,8 @@
 use std::time::SystemTime;
 
 use crate::crypto::{
-    derive_key, open_vault, seal_vault, seal_vault_with_key, KdfParams, MasterKey, VaultHeader,
+    derive_key, open_vault, open_vault_with_key, seal_vault, seal_vault_with_key, KdfParams,
+    MasterKey, VaultHeader,
 };
 use crate::error::{VaultError, VaultResult};
 use crate::model::{Category, EntryId, SecretString, Vault, VaultEntry};
@@ -234,6 +235,22 @@ impl<S: VaultStorage> VaultSession<S> {
         }
     }
 
+    /// Reloads and re-authenticates the vault from backing storage using the session's [`MasterKey`].
+    ///
+    /// Picks up changes written by another local process (e.g., `mypass-host` browser extension).
+    ///
+    /// # Errors
+    /// Returns [`VaultError::AuthenticationFailed`] if the vault was re-keyed externally or
+    /// tampered with, or I/O/format errors if storage cannot be read.
+    pub fn reload(&mut self) -> VaultResult<()> {
+        let raw = self.storage.read_bytes()?;
+        let (vault, header) = open_vault_with_key(&raw, &self.key)?;
+        self.vault = vault;
+        self.header = header;
+        self.last_known_modified = self.storage.modified_time();
+        Ok(())
+    }
+
     fn persist(&mut self) -> VaultResult<()> {
         let sealed = seal_vault_with_key(&self.vault, &self.key, self.header)?;
         self.header = VaultHeader::from_bytes(&sealed)?;
@@ -375,6 +392,34 @@ mod tests {
                 .get_entry(id)
                 .and_then(VaultEntry::last_used_at),
             Some(used_at)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reload_picks_up_external_changes_without_reunlocking() -> VaultResult<()> {
+        let storage = InMemoryStorage::new();
+        let master = SecretString::new("Master!123");
+        let mut session_a =
+            VaultSession::create_new(storage.clone(), &master, KdfParams::FAST_FOR_TESTS)?;
+        let mut session_b = VaultSession::unlock(storage, &master)?;
+
+        let added = VaultEntry::new(
+            "BrowserSaved",
+            "user@site.com",
+            SecretString::new("BrowserPass!99"),
+            Some("https://site.com".to_owned()),
+            None,
+            Category::Login,
+        )?;
+        let added_id = session_b.add_entry(added)?;
+        assert_eq!(session_a.vault().len(), 0);
+
+        session_a.reload()?;
+        assert_eq!(session_a.vault().len(), 1);
+        assert_eq!(
+            session_a.vault().get_entry(added_id).map(VaultEntry::title),
+            Some("BrowserSaved")
         );
         Ok(())
     }

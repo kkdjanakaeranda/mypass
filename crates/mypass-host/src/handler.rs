@@ -56,6 +56,7 @@ impl<S: VaultStorage> HostService<S> {
                     entries: None,
                     secret: None,
                     message: Some("Vault locked.".to_owned()),
+                    theme: None,
                 }
             }
             HostRequest::Query { domain } => self.handle_query(&domain),
@@ -90,7 +91,8 @@ impl<S: VaultStorage> HostService<S> {
         }
     }
 
-    fn handle_status(&self) -> HostResponse {
+    fn handle_status(&mut self) -> HostResponse {
+        self.sync_if_modified();
         match &self.session {
             Some(session) => HostResponse {
                 ok: true,
@@ -100,6 +102,7 @@ impl<S: VaultStorage> HostService<S> {
                 entries: None,
                 secret: None,
                 message: None,
+                theme: None,
             },
             None => HostResponse {
                 ok: true,
@@ -109,7 +112,16 @@ impl<S: VaultStorage> HostService<S> {
                 entries: None,
                 secret: None,
                 message: None,
+                theme: None,
             },
+        }
+    }
+
+    fn sync_if_modified(&mut self) {
+        if let Some(session) = &mut self.session {
+            if session.has_external_modification() {
+                let _ = session.reload();
+            }
         }
     }
 
@@ -143,6 +155,7 @@ impl<S: VaultStorage> HostService<S> {
                     entries: None,
                     secret: None,
                     message: Some("Vault unlocked.".to_owned()),
+                    theme: None,
                 }
             }
             Err(err) => {
@@ -153,7 +166,8 @@ impl<S: VaultStorage> HostService<S> {
         }
     }
 
-    fn handle_query(&self, domain: &str) -> HostResponse {
+    fn handle_query(&mut self, domain: &str) -> HostResponse {
+        self.sync_if_modified();
         let Some(session) = &self.session else {
             return HostResponse::error(false, "Vault is locked.");
         };
@@ -187,10 +201,12 @@ impl<S: VaultStorage> HostService<S> {
             entries: Some(matches),
             secret: None,
             message: None,
+            theme: None,
         }
     }
 
     fn handle_get_secret(&mut self, id: &str, domain: &str) -> HostResponse {
+        self.sync_if_modified();
         let Some(session) = &mut self.session else {
             return HostResponse::error(false, "Vault is locked.");
         };
@@ -236,6 +252,7 @@ impl<S: VaultStorage> HostService<S> {
                 totp_code,
             }),
             message: None,
+            theme: None,
         }
     }
 
@@ -246,6 +263,7 @@ impl<S: VaultStorage> HostService<S> {
         password: &str,
         url: &str,
     ) -> HostResponse {
+        self.sync_if_modified();
         let Some(session) = &mut self.session else {
             return HostResponse::error(false, "Vault is locked.");
         };
@@ -305,6 +323,7 @@ impl<S: VaultStorage> HostService<S> {
                 entries: None,
                 secret: None,
                 message: Some("Saved to MyPass vault.".to_owned()),
+                theme: None,
             },
             Err(err) => HostResponse::error(true, err.to_string()),
         }

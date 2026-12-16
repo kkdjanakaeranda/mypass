@@ -234,6 +234,7 @@ pub enum Message {
     CloseDetail,
     DismissWelcomeBanner,
     LockVault,
+    RefreshVault,
     ToggleTheme,
     SelectAccent(AccentColor),
     DismissStatus,
@@ -556,6 +557,24 @@ impl MyPassApp {
             Message::ToggleSortOrder => {
                 unlocked.sort_order = unlocked.sort_order.toggle();
             }
+            Message::RefreshVault => match unlocked.session.reload() {
+                Ok(()) => {
+                    if let Some(sel) = unlocked.selected_entry {
+                        if unlocked.session.vault().get_entry(sel).is_none() {
+                            unlocked.selected_entry = None;
+                            unlocked.show_detail_password = false;
+                        }
+                    }
+                    unlocked.confirm_delete = false;
+                    self.set_info("Vault refreshed from disk.");
+                }
+                Err(mypass_core::VaultError::AuthenticationFailed) => {
+                    self.set_error(
+                        "Master password changed externally — please lock and unlock again.",
+                    );
+                }
+                Err(err) => self.set_error(format!("Refresh failed: {err}")),
+            },
             Message::FilterSelected(filter) => {
                 unlocked.filter = filter;
                 unlocked.panel = MainPanel::VaultGrid;
@@ -1417,6 +1436,12 @@ impl MyPassApp {
                 .style(theme::primary_button)
                 .on_press(Message::StartNewEntry)
                 .padding([8, 14]),
+            )
+            .push(
+                button(text("Refresh").size(12).font(theme::FONT_SEMIBOLD))
+                    .style(theme::secondary_button)
+                    .on_press(Message::RefreshVault)
+                    .padding([8, 12]),
             )
             .push(
                 button(
