@@ -32,6 +32,7 @@ const CLIPBOARD_CLEAR_SECONDS: u64 = 20;
 const INFO_TOAST_SECONDS: u64 = 4;
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const APP_DEVELOPER: &str = env!("CARGO_PKG_AUTHORS");
+const APP_WEBSITE_URL: &str = "https://mypass.konx.cc/";
 const APP_PORTFOLIO_URL: &str = env!("CARGO_PKG_HOMEPAGE");
 
 fn master_input_id() -> text_input::Id {
@@ -3513,10 +3514,17 @@ fn view_about_card() -> Element<'static, Message> {
             ]
             .spacing(3)
             .width(Length::Fill),
-            button(text("Visit Portfolio").size(12).font(theme::FONT_SEMIBOLD))
-                .style(theme::primary_button)
-                .on_press(Message::OpenUrl(APP_PORTFOLIO_URL.to_owned()))
-                .padding([8, 14]),
+            row![
+                button(text("Website").size(12).font(theme::FONT_SEMIBOLD))
+                    .style(theme::secondary_button)
+                    .on_press(Message::OpenUrl(APP_WEBSITE_URL.to_owned()))
+                    .padding([8, 14]),
+                button(text("Portfolio").size(12).font(theme::FONT_SEMIBOLD))
+                    .style(theme::primary_button)
+                    .on_press(Message::OpenUrl(APP_PORTFOLIO_URL.to_owned()))
+                    .padding([8, 14]),
+            ]
+            .spacing(8),
         ]
         .spacing(14)
         .align_y(Alignment::Center),

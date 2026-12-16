@@ -4,11 +4,16 @@
   <p><strong>Local-First, Pure Rust Desktop Password Wallet &amp; Browser Autofill Suite</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-1.0.0-F25C54?style=flat-square" alt="Version 1.0.0" />
+    <a href="https://mypass.konx.cc/"><img src="https://img.shields.io/badge/website-mypass.konx.cc-F25C54?style=flat-square" alt="Official Website" /></a>
+    <img src="https://img.shields.io/badge/version-1.0.0-1E293B?style=flat-square" alt="Version 1.0.0" />
     <img src="https://img.shields.io/badge/rust-Pure%20Rust-000000?style=flat-square&logo=rust" alt="Pure Rust" />
     <img src="https://img.shields.io/badge/crypto-Argon2id%20%2B%20XChaCha20--Poly1305-10B981?style=flat-square" alt="Crypto" />
     <img src="https://img.shields.io/badge/cloud-100%25%20Offline-2563EB?style=flat-square" alt="100% Offline" />
     <img src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-7C3AED?style=flat-square" alt="License" />
+  </p>
+
+  <p>
+    <a href="https://mypass.konx.cc/"><strong>Official Website &amp; Download (mypass.konx.cc)</strong></a>
   </p>
 </div>
 
@@ -121,7 +126,11 @@ mypass/
 
 ## Quick Start
 
-### Prerequisites
+### Download Pre-Built Windows Installer
+Download the latest ready-to-install Windows Setup directly from the official website:
+- **Official Website**: [https://mypass.konx.cc/](https://mypass.konx.cc/)
+
+### Build from Source — Prerequisites
 - **Rust** (`rustup` / `cargo` 1.75+ stable)
 - **Windows 10/11** (primary target; `mypass-core` and `mypass-gui` also compile cross-platform on Linux/macOS)
 
@@ -200,7 +209,8 @@ Test coverage (**26 passing tests** across `mypass-core`, `mypass-gui`, and `myp
 
 ## Author & License
 
-Developed by **Janaka Eranda** — [janakaeranda.konx.cc](https://janakaeranda.konx.cc/)
+- **Official Website**: [https://mypass.konx.cc/](https://mypass.konx.cc/)
+- **Developer**: **Janaka Eranda** — [janakaeranda.konx.cc](https://janakaeranda.konx.cc/)
 
 Dual-licensed under either of:
 - [MIT License](https://opensource.org/licenses/MIT)
