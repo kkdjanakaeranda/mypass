@@ -22,12 +22,20 @@
     return results;
   }
 
-  function isVisible(el) {
-    if (!el || el.disabled || el.readOnly) return false;
+  function isVisible(el, allowReadOnly = false) {
+    if (!el || el.disabled || (!allowReadOnly && el.readOnly)) return false;
     const style = window.getComputedStyle(el);
-    if (style.display === "none" || style.visibility === "hidden") return false;
+    if (
+      style.display === "none" ||
+      style.visibility === "hidden" ||
+      parseFloat(style.opacity) === 0
+    ) {
+      return false;
+    }
     const rect = el.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
+    if (rect.width < 8 || rect.height < 8) return false;
+    if (rect.right <= 0 || rect.bottom <= 0) return false;
+    return true;
   }
 
   function isPasswordField(el) {
@@ -57,35 +65,63 @@
   }
 
   function isCredentialField(el) {
-    return isVisible(el) && (isPasswordField(el) || isUsernameOrEmailField(el));
+    return (
+      (isPasswordField(el) && isVisible(el, true)) ||
+      (isUsernameOrEmailField(el) && isVisible(el, false))
+    );
+  }
+
+  function pickClosest(candidates, reference) {
+    if (!candidates.length) return null;
+    if (!reference || candidates.length === 1) return candidates[0];
+    const refRect = reference.getBoundingClientRect();
+    let best = candidates[0];
+    let bestDist = Infinity;
+    for (const el of candidates) {
+      const r = el.getBoundingClientRect();
+      const dist = Math.abs(r.top - refRect.top) + Math.abs(r.left - refRect.left) * 0.5;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = el;
+      }
+    }
+    return best;
   }
 
   function findFormPair(focused) {
     const formScope = focused.form || focused.closest("form");
-    const formInputs = formScope ? queryAllInputs(formScope).filter(isVisible) : [];
-    const docInputs = queryAllInputs(document).filter(isVisible);
+    const formAll = formScope ? queryAllInputs(formScope) : [];
+    const docAll = queryAllInputs(document);
+
+    const formPass = formAll.filter((i) => isPasswordField(i) && isVisible(i, true));
+    const docPass = docAll.filter((i) => isPasswordField(i) && isVisible(i, true));
 
     let passField = isPasswordField(focused)
       ? focused
-      : formInputs.find((i) => isPasswordField(i)) ||
-        docInputs.find((i) => isPasswordField(i)) ||
-        null;
+      : pickClosest(formPass, focused) || pickClosest(docPass, focused) || null;
+
+    const formInputs = formAll.filter((i) => isVisible(i, false));
+    const docInputs = docAll.filter((i) => isVisible(i, false));
 
     let userField = isUsernameOrEmailField(focused) ? focused : null;
     if (!userField && passField) {
-      const pool = formInputs.includes(passField) ? formInputs : docInputs;
+      const pool = formAll.includes(passField) ? formAll : docAll;
       const idx = pool.indexOf(passField);
       for (let i = idx - 1; i >= 0; i--) {
-        if (isUsernameOrEmailField(pool[i]) || pool[i].type === "text" || pool[i].type === "email") {
-          userField = pool[i];
+        const cand = pool[i];
+        if (
+          isVisible(cand, false) &&
+          (isUsernameOrEmailField(cand) || cand.type === "text" || cand.type === "email")
+        ) {
+          userField = cand;
           break;
         }
       }
     }
     if (!userField && !isPasswordField(focused)) {
       userField =
-        formInputs.find((i) => isUsernameOrEmailField(i)) ||
-        docInputs.find((i) => isUsernameOrEmailField(i)) ||
+        pickClosest(formInputs.filter(isUsernameOrEmailField), focused) ||
+        pickClosest(docInputs.filter(isUsernameOrEmailField), focused) ||
         null;
     }
     return { userField, passField };
@@ -93,64 +129,104 @@
 
   function setNativeValue(input, value) {
     if (!input || value == null) return;
-    const prevValue = input.value;
     try {
       input.focus({ preventScroll: true });
     } catch {
       input.focus();
     }
 
-    const setter =
-      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set ||
-      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set;
-
-    if (setter) {
-      setter.call(input, value);
-    } else {
-      input.value = value;
+    // Some sites set readonly on password fields until focused; clear it if still set
+    if (input.readOnly) {
+      input.removeAttribute("readonly");
+      input.readOnly = false;
     }
 
-    // Notify React 16+/18+ internal value tracker so controlled inputs keep the new value
-    const tracker = input._valueTracker;
-    if (tracker && typeof tracker.setValue === "function") {
-      tracker.setValue(prevValue === value ? "" : prevValue);
+    // 1. Prefer Blink's native editing command so React 18/19 (main-world _valueTracker)
+    // and React Hook Form / Formik / Vue / Angular receive genuine native input updates.
+    try {
+      input.select();
+      document.execCommand("insertText", false, value);
+    } catch {
+      // Fallback below
     }
 
-    input.dispatchEvent(
-      new InputEvent("input", {
-        bubbles: true,
-        cancelable: true,
-        inputType: "insertText",
-        data: value,
-      })
-    );
+    // 2. Fallback to native HTMLInputElement value setter if execCommand did not update value
+    if (input.value !== value) {
+      const setter =
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set ||
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set;
+
+      if (setter) {
+        setter.call(input, value);
+      } else {
+        input.value = value;
+      }
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+
     input.dispatchEvent(new Event("change", { bubbles: true }));
-    input.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Unidentified" }));
   }
 
   function fillCredentials(target, secret) {
     if (!secret) return false;
     isAutofilling = true;
-    try {
-      const { userField, passField } = findFormPair(target);
-      let filled = false;
+
+    const { userField, passField } = findFormPair(target);
+    let filled = false;
+
+    if (userField && secret.username) {
+      setNativeValue(userField, secret.username);
+      filled = true;
+    }
+
+    const applyPassword = () => {
+      try {
+        let pf = passField;
+        if ((!pf || !pf.isConnected) && target && target.isConnected) {
+          pf = findFormPair(target).passField;
+        }
+        if (!pf) {
+          pf = pickClosest(
+            queryAllInputs(document).filter((i) => isPasswordField(i) && isVisible(i, true)),
+            target
+          );
+        }
+        if (pf && secret.password) {
+          setNativeValue(pf, secret.password);
+          // Re-check shortly after in case React Hook Form / Next.js flushed a stale render
+          setTimeout(() => {
+            if (pf.isConnected && pf.value !== secret.password) {
+              setNativeValue(pf, secret.password);
+            }
+            isAutofilling = false;
+          }, 80);
+          return;
+        }
+      } catch {
+        // ignore
+      }
+      isAutofilling = false;
+    };
+
+    if (secret.totp_code && navigator.clipboard) {
+      navigator.clipboard.writeText(secret.totp_code).catch(() => {});
+    }
+
+    if (secret.password) {
       if (userField && secret.username) {
-        setNativeValue(userField, secret.username);
-        filled = true;
+        // Let React flush the username state update before focusing and filling password
+        setTimeout(applyPassword, 50);
+      } else {
+        applyPassword();
       }
-      if (passField && secret.password) {
-        setNativeValue(passField, secret.password);
-        filled = true;
-      }
-      if (secret.totp_code && navigator.clipboard) {
-        navigator.clipboard.writeText(secret.totp_code).catch(() => {});
-      }
-      return filled;
-    } finally {
+      filled = true;
+    } else {
       setTimeout(() => {
         isAutofilling = false;
-      }, 100);
+      }, 120);
     }
+
+    return filled;
   }
 
   function removePopup() {
