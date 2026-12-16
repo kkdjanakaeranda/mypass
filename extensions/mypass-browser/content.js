@@ -4,6 +4,9 @@
   let activeInput = null;
   let saveToast = null;
   let isAutofilling = false;
+  let lastAutofilled = null;
+  let typedUsername = "";
+  let typedPassword = "";
 
   function queryAllInputs(root = document) {
     const results = [];
@@ -173,6 +176,11 @@
 
     const { userField, passField } = findFormPair(target);
     let filled = false;
+
+    lastAutofilled = {
+      username: (secret.username || "").trim(),
+      password: secret.password || "",
+    };
 
     if (userField && secret.username) {
       setNativeValue(userField, secret.username);
@@ -407,10 +415,11 @@
     }
   }
 
-  function showSaveToast(username, password) {
+  function showSaveToast(username, password, customTitle, customUrl) {
     if (saveToast) saveToast.remove();
     const domain = window.location.hostname;
-    const title = domain.replace(/^www\./, "");
+    const title = customTitle || domain.replace(/^www\./, "");
+    const url = customUrl || window.location.origin;
 
     const toast = document.createElement("div");
     toast.className = "mypass-save-toast";
@@ -424,43 +433,157 @@
     desc.style.marginTop = "6px";
     desc.textContent = `${title} • ${username}`;
 
+    const unlockWrap = document.createElement("div");
+    unlockWrap.style.display = "none";
+    unlockWrap.style.marginTop = "8px";
+
+    const masterInput = document.createElement("input");
+    masterInput.type = "password";
+    masterInput.className = "mypass-unlock-input";
+    masterInput.placeholder = "Enter MyPass master password to save...";
+    unlockWrap.appendChild(masterInput);
+
+    const errMsg = document.createElement("div");
+    errMsg.className = "mypass-error-msg";
+
     const actions = document.createElement("div");
     actions.className = "mypass-save-actions";
+
+    const dismiss = () => {
+      toast.remove();
+      if (saveToast === toast) saveToast = null;
+      sendMessage({ type: "MYPASS_CLEAR_PENDING_SAVE" });
+    };
 
     const laterBtn = document.createElement("button");
     laterBtn.type = "button";
     laterBtn.className = "mypass-secondary-btn";
     laterBtn.textContent = "Not now";
-    laterBtn.addEventListener("click", () => toast.remove());
+    laterBtn.addEventListener("click", dismiss);
 
     const saveBtn = document.createElement("button");
     saveBtn.type = "button";
     saveBtn.className = "mypass-primary-btn";
     saveBtn.textContent = "Save";
-    saveBtn.addEventListener("click", async () => {
+
+    const performSave = async () => {
+      errMsg.textContent = "";
       saveBtn.disabled = true;
       saveBtn.textContent = "Saving...";
+
+      if (unlockWrap.style.display !== "none" && masterInput.value) {
+        const unlockRes = await sendMessage({
+          action: "unlock",
+          master_password: masterInput.value,
+        });
+        if (!unlockRes.ok || !unlockRes.unlocked) {
+          errMsg.textContent = unlockRes.message || "Incorrect master password.";
+          saveBtn.disabled = false;
+          saveBtn.textContent = "Unlock & Save";
+          return;
+        }
+      }
+
       const res = await sendMessage({
         action: "save",
         title,
         username,
         password,
-        url: window.location.origin,
+        url,
       });
       if (res.ok) {
-        toast.remove();
+        dismiss();
+      } else if (!res.unlocked) {
+        unlockWrap.style.display = "block";
+        masterInput.focus();
+        errMsg.textContent = "Vault is locked — enter master password to save.";
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Unlock & Save";
       } else {
-        desc.textContent = res.message || "Unlock MyPass first to save.";
+        errMsg.textContent = res.message || "Could not save to MyPass.";
         saveBtn.disabled = false;
         saveBtn.textContent = "Save";
+      }
+    };
+
+    saveBtn.addEventListener("click", performSave);
+    masterInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        performSave();
       }
     });
 
     actions.append(laterBtn, saveBtn);
-    toast.append(header, desc, actions);
+    toast.append(header, desc, unlockWrap, errMsg, actions);
     document.documentElement.appendChild(toast);
     saveToast = toast;
   }
+
+  function extractFormCredentials(scope) {
+    const inputs = queryAllInputs(scope || document);
+    const passEl =
+      inputs.find((i) => isPasswordField(i) && i.value && i.value.length > 0) || null;
+    const password = passEl ? passEl.value : typedPassword;
+    if (!password) return null;
+
+    const userEl =
+      inputs.find((i) => isUsernameOrEmailField(i) && i.value && i.value.trim().length > 0) ||
+      null;
+    const username = (userEl ? userEl.value.trim() : typedUsername.trim()) || "";
+    if (!username) return null;
+
+    return { username, password };
+  }
+
+  function captureAndPromptSave(scope) {
+    const creds = extractFormCredentials(scope);
+    if (!creds) return;
+
+    // Skip prompting if the user just autofilled the exact same saved credential
+    if (
+      lastAutofilled &&
+      lastAutofilled.username.toLowerCase() === creds.username.toLowerCase() &&
+      lastAutofilled.password === creds.password
+    ) {
+      return;
+    }
+
+    const hostname = window.location.hostname;
+    const title = hostname.replace(/^www\./, "");
+    const url = window.location.origin;
+
+    // Stage in service worker so the prompt survives post-login redirects
+    sendMessage({
+      type: "MYPASS_STAGE_SAVE",
+      title,
+      username: creds.username,
+      password: creds.password,
+      url,
+      hostname,
+    });
+
+    showSaveToast(creds.username, creds.password, title, url);
+  }
+
+  // Track user-typed credentials so SPA / multi-step / non-form logins are captured too
+  document.addEventListener(
+    "input",
+    (e) => {
+      if (isAutofilling) return;
+      const el = e.target;
+      if (!el || el.tagName !== "INPUT") return;
+      if (activePopup && activePopup.contains(el)) return;
+      if (saveToast && saveToast.contains(el)) return;
+
+      if (isPasswordField(el)) {
+        typedPassword = el.value || "";
+      } else if (isUsernameOrEmailField(el)) {
+        typedUsername = (el.value || "").trim();
+      }
+    },
+    true
+  );
 
   // Trigger inline popup automatically when focusing any email/username/password input
   document.addEventListener(
@@ -469,6 +592,7 @@
       if (isAutofilling) return;
       const target = e.target;
       if (activePopup && activePopup.contains(target)) return;
+      if (saveToast && saveToast.contains(target)) return;
       if (isCredentialField(target)) {
         showInlinePopup(target);
       } else {
@@ -488,25 +612,58 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       removePopup();
+    } else if (e.key === "Enter" && isPasswordField(e.target)) {
+      captureAndPromptSave(e.target.form || e.target.closest("form") || document);
     }
   });
 
-  // Offer to save credentials on form submit
+  // Offer to save credentials on native form submit
   document.addEventListener(
     "submit",
     (e) => {
       const form = e.target;
       if (!(form instanceof HTMLFormElement)) return;
-      const inputs = Array.from(form.querySelectorAll("input"));
-      const pass = inputs.find((i) => isPasswordField(i) && i.value.length > 0);
-      if (!pass) return;
-      const user = inputs.find((i) => isUsernameOrEmailField(i) && i.value.trim().length > 0);
-      if (user) {
-        showSaveToast(user.value.trim(), pass.value);
+      captureAndPromptSave(form);
+    },
+    true
+  );
+
+  // Also detect SPA button-click logins that do not trigger a native form submit
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (activePopup && activePopup.contains(e.target)) return;
+      if (saveToast && saveToast.contains(e.target)) return;
+      const btn = e.target && e.target.closest ? e.target.closest("button, input[type='submit']") : null;
+      if (!btn) return;
+      const btnType = (btn.getAttribute("type") || "").toLowerCase();
+      const btnText = (btn.textContent || btn.value || "").toLowerCase();
+      const looksLikeSubmit =
+        btnType === "submit" ||
+        /(sign\s*in|log\s*in|login|submit|continue|create\s*account|register|sign\s*up)/.test(
+          btnText
+        );
+      if (looksLikeSubmit) {
+        captureAndPromptSave(btn.form || btn.closest("form") || document);
       }
     },
     true
   );
+
+  // If the previous page redirected right after login, re-show the Save toast here
+  sendMessage({
+    type: "MYPASS_GET_PENDING_SAVE",
+    hostname: window.location.hostname,
+  }).then((resp) => {
+    if (resp && resp.pending && resp.pending.username && resp.pending.password) {
+      showSaveToast(
+        resp.pending.username,
+        resp.pending.password,
+        resp.pending.title,
+        resp.pending.url
+      );
+    }
+  });
 
   // Allow toolbar popup to request filling the active tab
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
