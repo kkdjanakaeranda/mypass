@@ -339,7 +339,7 @@ impl<S: VaultStorage> HostService<S> {
 
 fn entry_matches_domain(entry: &VaultEntry, domain: &str) -> bool {
     if domain.trim().is_empty() {
-        return true;
+        return false;
     }
     if let Some(url) = entry.url() {
         if domains_match(url, domain) {

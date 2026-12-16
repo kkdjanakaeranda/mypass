@@ -291,6 +291,19 @@
     activeInput = target;
     removePopup();
 
+    const domain = window.location.hostname;
+    if (!domain) return;
+
+    // Query matching credentials for this exact site BEFORE rendering any popup
+    // so sites without saved logins never get an empty dropdown.
+    const resp = await sendMessage({ action: "query", domain });
+    if (activeInput !== target) return;
+
+    const entries = resp.entries || [];
+    if (resp.unlocked && entries.length === 0) {
+      return;
+    }
+
     const popup = document.createElement("div");
     popup.className = "mypass-inline-popup";
     applyThemeToElement(popup);
@@ -318,24 +331,18 @@
 
     const body = document.createElement("div");
     body.className = "mypass-inline-body";
-    body.innerHTML = `<div class="mypass-status-msg">Checking MyPass vault...</div>`;
 
     popup.append(header, body);
     document.documentElement.appendChild(popup);
     positionPopup(popup, target);
     activePopup = popup;
 
-    const domain = window.location.hostname;
-    const resp = await sendMessage({ action: "query", domain });
-
-    if (activePopup !== popup) return;
-
     if (!resp.unlocked) {
       renderUnlockForm(body, target, resp.message);
       return;
     }
 
-    renderEntries(body, target, domain, resp.entries || []);
+    renderEntries(body, target, domain, entries);
   }
 
   function renderUnlockForm(container, target, initialMsg) {
