@@ -184,6 +184,21 @@ impl<S: VaultStorage> VaultSession<S> {
         Ok(is_fav)
     }
 
+    /// Marks an entry as used right now and atomically persists the re-encrypted vault.
+    ///
+    /// # Errors
+    /// Returns [`VaultError::EntryNotFound`] if `id` does not exist, or storage errors.
+    pub fn mark_entry_used(&mut self, id: EntryId) -> VaultResult<u64> {
+        let entry = self
+            .vault
+            .get_entry_mut(id)
+            .ok_or(VaultError::EntryNotFound)?;
+        entry.mark_used();
+        let used_at = entry.last_used_at().unwrap_or(0);
+        self.persist()?;
+        Ok(used_at)
+    }
+
     /// Verifies `current_password` and rotates the vault to `new_password` with a fresh salt.
     ///
     /// # Errors
@@ -317,6 +332,50 @@ mod tests {
             VaultSession::unlock(storage, &master),
             Err(VaultError::AuthenticationFailed)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn mark_entry_used_persists_timestamp_and_rejects_unknown_id() -> VaultResult<()> {
+        let storage = InMemoryStorage::new();
+        let master = SecretString::new("Master!123");
+        let mut session = VaultSession::create_new(storage, &master, KdfParams::FAST_FOR_TESTS)?;
+        let entry = VaultEntry::new(
+            "GitHub",
+            "dev@example.com",
+            SecretString::new("gh_pass"),
+            None,
+            None,
+            Category::Work,
+        )?;
+        let id = session.add_entry(entry)?;
+        assert_eq!(
+            session
+                .vault()
+                .get_entry(id)
+                .and_then(VaultEntry::last_used_at),
+            None
+        );
+
+        let used_at = session.mark_entry_used(id)?;
+        assert!(used_at > 0);
+
+        // Unknown entry returns EntryNotFound
+        assert!(matches!(
+            session.mark_entry_used(EntryId::new()),
+            Err(VaultError::EntryNotFound)
+        ));
+
+        // Persisted across lock/unlock
+        let storage = session.lock();
+        let reopened = VaultSession::unlock(storage, &master)?;
+        assert_eq!(
+            reopened
+                .vault()
+                .get_entry(id)
+                .and_then(VaultEntry::last_used_at),
+            Some(used_at)
+        );
         Ok(())
     }
 }

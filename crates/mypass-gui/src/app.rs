@@ -96,13 +96,15 @@ impl SidebarFilter {
 enum SortOrder {
     Alphabetical,
     RecentlyUpdated,
+    RecentlyUsed,
 }
 
 impl SortOrder {
     const fn toggle(self) -> Self {
         match self {
             Self::Alphabetical => Self::RecentlyUpdated,
-            Self::RecentlyUpdated => Self::Alphabetical,
+            Self::RecentlyUpdated => Self::RecentlyUsed,
+            Self::RecentlyUsed => Self::Alphabetical,
         }
     }
 
@@ -110,6 +112,7 @@ impl SortOrder {
         match self {
             Self::Alphabetical => "Sort By: Name (A to Z)",
             Self::RecentlyUpdated => "Sort By: Recently Updated",
+            Self::RecentlyUsed => "Sort By: Recently Used",
         }
     }
 }
@@ -263,6 +266,7 @@ pub enum Message {
         label: &'static str,
         value: String,
         is_secret: bool,
+        entry_id: Option<EntryId>,
     },
 
     // Password Generator panel
@@ -409,7 +413,8 @@ impl MyPassApp {
                 label,
                 value,
                 is_secret,
-            } => self.handle_copy(label, value, is_secret),
+                entry_id,
+            } => self.handle_copy(label, value, is_secret, entry_id),
             Message::OpenUrl(url) => self.handle_open_url(&url),
             Message::DragWindow => return window::get_latest().and_then(window::drag),
             Message::MinimizeWindow => {
@@ -569,6 +574,11 @@ impl MyPassApp {
             }
             Message::ToggleDetailPassword => {
                 unlocked.show_detail_password = !unlocked.show_detail_password;
+                if unlocked.show_detail_password {
+                    if let Some(id) = unlocked.selected_entry {
+                        let _ = unlocked.session.mark_entry_used(id);
+                    }
+                }
             }
             Message::ToggleFavorite(id) => match unlocked.session.toggle_favorite(id) {
                 Ok(is_fav) => {
@@ -923,9 +933,18 @@ impl MyPassApp {
         }
     }
 
-    fn handle_copy(&mut self, label: &'static str, value: String, is_secret: bool) {
+    fn handle_copy(
+        &mut self,
+        label: &'static str,
+        value: String,
+        is_secret: bool,
+        entry_id: Option<EntryId>,
+    ) {
         match Clipboard::new().and_then(|mut cb| cb.set_text(value.clone())) {
             Ok(()) => {
+                if let (Some(id), Screen::Unlocked(unlocked)) = (entry_id, &mut self.screen) {
+                    let _ = unlocked.session.mark_entry_used(id);
+                }
                 self.copied_feedback = Some((label, 2));
                 if is_secret {
                     self.clipboard_countdown =
@@ -1864,6 +1883,9 @@ fn filtered_entries(unlocked: &UnlockedState) -> Vec<&VaultEntry> {
         SortOrder::RecentlyUpdated => {
             list.sort_by_key(|a| std::cmp::Reverse(a.updated_at()));
         }
+        SortOrder::RecentlyUsed => {
+            list.sort_by_key(|a| std::cmp::Reverse(a.last_used_at().unwrap_or(0)));
+        }
     }
     list
 }
@@ -2374,6 +2396,12 @@ fn view_entry_card(entry: &VaultEntry, selected: bool) -> Element<'_, Message> {
                 column![
                     text(domain_line).size(13).font(theme::FONT_BOLD),
                     text(username_line).size(11).style(theme::muted_text_style),
+                    text(entry.last_used_at().map_or_else(
+                        || "Never used".to_owned(),
+                        |ts| format!("Last used {}", format_unix_date(ts)),
+                    ))
+                    .size(10)
+                    .style(theme::muted_text_style),
                 ]
                 .spacing(2)
                 .width(Length::Fill),
@@ -2388,6 +2416,7 @@ fn view_entry_card(entry: &VaultEntry, selected: bool) -> Element<'_, Message> {
                     label: "Password",
                     value: entry.password().expose().to_owned(),
                     is_secret: true,
+                    entry_id: Some(entry.id()),
                 })
                 .padding([5, 9]),
         ]
@@ -2472,9 +2501,12 @@ fn view_note_card(entry: &VaultEntry, selected: bool) -> Element<'_, Message> {
         container(text(snippet).size(12).style(theme::muted_text_style))
             .height(52)
             .width(Length::Fill),
-        text(format!("Updated {}", format_unix_date(entry.updated_at())))
-            .size(10)
-            .style(theme::muted_text_style),
+        text(entry.last_used_at().map_or_else(
+            || format!("Updated {}", format_unix_date(entry.updated_at())),
+            |ts| format!("Last used {}", format_unix_date(ts)),
+        ))
+        .size(10)
+        .style(theme::muted_text_style),
     ]
     .spacing(6)
     .width(Length::Fill);
@@ -2529,12 +2561,22 @@ fn view_detail_drawer<'a>(
     }
 
     let updated_label = format_unix_timestamp(entry.updated_at());
+    let last_used_label = entry.last_used_at().map_or_else(
+        || "Last used: Never".to_owned(),
+        |ts| format!("Last used: {}", format_unix_timestamp(ts)),
+    );
     drawer_col = drawer_col
         .push(horizontal_rule(1).style(theme::subtle_rule))
         .push(
-            text(format!("Updated {updated_label}"))
-                .size(11)
-                .style(theme::muted_text_style),
+            column![
+                text(last_used_label)
+                    .size(11)
+                    .style(theme::muted_text_style),
+                text(format!("Updated {updated_label}"))
+                    .size(11)
+                    .style(theme::muted_text_style),
+            ]
+            .spacing(3),
         )
         .push(view_delete_bar(confirm_delete));
 
@@ -2625,6 +2667,7 @@ fn view_entry_url<'a>(
                     label: "URL",
                     value: url.to_owned(),
                     is_secret: false,
+                    entry_id: Some(entry.id()),
                 })
                 .padding([6, 10]),
                 button(text("Open").size(11).font(theme::FONT_SEMIBOLD))
@@ -2657,6 +2700,7 @@ fn view_entry_notes<'a>(
                 label: msg_label,
                 value: notes.expose().to_owned(),
                 is_secret: true,
+                entry_id: Some(entry.id()),
             })
             .padding([5, 11])
     } else if primary_copy {
@@ -2666,6 +2710,7 @@ fn view_entry_notes<'a>(
                 label: "Secure Note",
                 value: notes.expose().to_owned(),
                 is_secret: true,
+                entry_id: Some(entry.id()),
             })
             .padding([5, 11])
     } else {
@@ -2675,6 +2720,7 @@ fn view_entry_notes<'a>(
                 label: "Notes",
                 value: notes.expose().to_owned(),
                 is_secret: true,
+                entry_id: Some(entry.id()),
             })
             .padding([3, 8])
     };
@@ -2742,6 +2788,7 @@ fn view_entry_credentials<'a>(
                     label: "Username",
                     value: entry.username().to_owned(),
                     is_secret: false,
+                    entry_id: Some(entry.id()),
                 })
                 .padding([6, 11]),
             ]
@@ -2780,6 +2827,7 @@ fn view_entry_credentials<'a>(
                         label: "Password",
                         value: entry.password().expose().to_owned(),
                         is_secret: true,
+                        entry_id: Some(entry.id()),
                     })
                     .padding([5, 11]),
                 ]
@@ -3146,6 +3194,7 @@ fn view_generator<'a>(
                 label: "Generated password",
                 value: preview.to_owned(),
                 is_secret: true,
+                entry_id: None,
             })
             .padding([10, 20]),
         ]
@@ -3450,6 +3499,7 @@ fn view_browser_integration_card(form: &ChangePasswordForm) -> Element<'_, Messa
                             label: "Extension path",
                             value: ext_path_str,
                             is_secret: false,
+                            entry_id: None,
                         })
                         .padding([6, 10]),
                     button(text("Open Folder").size(11).font(theme::FONT_SEMIBOLD))
@@ -3650,6 +3700,7 @@ fn view_totp_section<'a>(
                                 label: "2FA Code",
                                 value: totp.code,
                                 is_secret: true,
+                                entry_id: Some(entry.id()),
                             })
                             .padding([6, 11]),
                         ]

@@ -139,6 +139,9 @@ pub struct VaultEntry {
     created_at: u64,
     #[zeroize(skip)]
     updated_at: u64,
+    #[zeroize(skip)]
+    #[serde(default)]
+    last_used_at: Option<u64>,
 }
 
 impl fmt::Debug for VaultEntry {
@@ -158,6 +161,7 @@ impl fmt::Debug for VaultEntry {
             .field("favorite", &self.favorite)
             .field("created_at", &self.created_at)
             .field("updated_at", &self.updated_at)
+            .field("last_used_at", &self.last_used_at)
             .finish()
     }
 }
@@ -195,6 +199,7 @@ impl VaultEntry {
             favorite: false,
             created_at: now,
             updated_at: now,
+            last_used_at: None,
         })
     }
 
@@ -274,6 +279,19 @@ impl VaultEntry {
     #[must_use]
     pub const fn updated_at(&self) -> u64 {
         self.updated_at
+    }
+
+    /// Returns the last-used timestamp (Unix seconds), or `None` if never used.
+    #[must_use]
+    pub const fn last_used_at(&self) -> Option<u64> {
+        self.last_used_at
+    }
+
+    /// Records that this entry was just used (copied, revealed, or autofilled).
+    ///
+    /// Does not alter `updated_at`, which tracks credential edits.
+    pub fn mark_used(&mut self) {
+        self.last_used_at = Some(current_unix_timestamp());
     }
 
     /// Updates mutable fields of the entry and refreshes `updated_at`.
@@ -494,6 +512,36 @@ mod tests {
             vault.remove_entry(bank_id),
             Err(VaultError::EntryNotFound)
         ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn last_used_at_tracks_usage_and_deserializes_legacy_entries() -> VaultResult<()> {
+        let mut entry = VaultEntry::new(
+            "KonX",
+            "user@konx.cc",
+            SecretString::new("secret"),
+            Some("https://konx.cc".to_owned()),
+            None,
+            Category::Login,
+        )?;
+        assert_eq!(entry.last_used_at(), None);
+        let original_updated = entry.updated_at();
+
+        entry.mark_used();
+        assert!(entry
+            .last_used_at()
+            .is_some_and(|ts| ts >= original_updated));
+        assert_eq!(entry.updated_at(), original_updated);
+
+        // Legacy JSON without `last_used_at` must deserialize cleanly as `None`.
+        let mut value = serde_json::to_value(&entry)?;
+        if let Some(obj) = value.as_object_mut() {
+            obj.remove("last_used_at");
+        }
+        let legacy: VaultEntry = serde_json::from_value(value)?;
+        assert_eq!(legacy.last_used_at(), None);
 
         Ok(())
     }

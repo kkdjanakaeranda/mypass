@@ -190,28 +190,39 @@ impl<S: VaultStorage> HostService<S> {
         }
     }
 
-    fn handle_get_secret(&self, id: &str, domain: &str) -> HostResponse {
-        let Some(session) = &self.session else {
+    fn handle_get_secret(&mut self, id: &str, domain: &str) -> HostResponse {
+        let Some(session) = &mut self.session else {
             return HostResponse::error(false, "Vault is locked.");
         };
 
-        let Some(entry) = session
+        let Some((entry_id, username, password, totp_code)) = session
             .vault()
             .entries()
             .iter()
             .find(|e| e.id().to_string() == id)
+            .map(|entry| {
+                let domain_ok = domain.trim().is_empty() || entry_matches_domain(entry, domain);
+                let totp_code = entry
+                    .totp_secret()
+                    .and_then(|sec| current_totp(sec.expose()).ok())
+                    .map(|t| t.code);
+                (
+                    domain_ok.then_some(entry.id()),
+                    entry.username().to_owned(),
+                    entry.password().expose().to_owned(),
+                    totp_code,
+                )
+            })
         else {
             return HostResponse::error(true, "Credential entry not found.");
         };
 
-        if !domain.trim().is_empty() && !entry_matches_domain(entry, domain) {
+        let Some(entry_id) = entry_id else {
             return HostResponse::error(true, "Entry domain does not match active tab.");
-        }
+        };
 
-        let totp_code = entry
-            .totp_secret()
-            .and_then(|sec| current_totp(sec.expose()).ok())
-            .map(|t| t.code);
+        // Best-effort update of last_used_at; never block autofill if disk write fails.
+        let _ = session.mark_entry_used(entry_id);
 
         HostResponse {
             ok: true,
@@ -220,8 +231,8 @@ impl<S: VaultStorage> HostService<S> {
             entry_count: Some(session.vault().len()),
             entries: None,
             secret: Some(FillSecret {
-                username: entry.username().to_owned(),
-                password: entry.password().expose().to_owned(),
+                username,
+                password,
                 totp_code,
             }),
             message: None,
@@ -368,7 +379,7 @@ mod tests {
         assert!(!phishing.ok);
         assert!(phishing.secret.is_none());
 
-        // Matching domain succeeds.
+        // Matching domain succeeds and records last_used_at.
         let secret_resp = service.handle(HostRequest::GetSecret {
             id,
             domain: "github.com".to_owned(),
@@ -378,6 +389,12 @@ mod tests {
         assert!(sec.as_ref().is_some_and(
             |s| s.username == "dev@example.com" && s.password == "Super-Strong-Password!99"
         ));
+        assert!(service
+            .session
+            .as_ref()
+            .and_then(|s| s.vault().entries().first())
+            .and_then(VaultEntry::last_used_at)
+            .is_some());
 
         let locked = service.handle(HostRequest::Lock);
         assert!(locked.ok);
