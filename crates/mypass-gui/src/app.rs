@@ -2290,11 +2290,17 @@ fn view_card_grid_panel(unlocked: &UnlockedState, columns_count: usize) -> Eleme
             is_notes_view,
         ));
     } else {
-        for chunk in filtered.chunks(columns_count) {
+        let groups = group_entries_for_grid(filtered, unlocked.sort_order);
+        for chunk in groups.chunks(columns_count) {
             let mut grid_row = row![].spacing(16).width(Length::Fill);
-            for entry in chunk {
-                let selected = unlocked.selected_entry == Some(entry.id());
-                grid_row = grid_row.push(view_entry_card(entry, selected));
+            for group in chunk {
+                if let [single] = group.as_slice() {
+                    let selected = unlocked.selected_entry == Some(single.id());
+                    grid_row = grid_row.push(view_entry_card(single, selected));
+                } else {
+                    grid_row =
+                        grid_row.push(view_grouped_entry_card(group, unlocked.selected_entry));
+                }
             }
             for _ in chunk.len()..columns_count {
                 grid_row = grid_row.push(Space::with_width(Length::Fill));
@@ -2369,6 +2375,172 @@ fn view_grid_empty(search_is_empty: bool, is_notes_view: bool) -> Element<'stati
         .center_x(Length::Fill)
         .padding([48, 16])
         .into()
+}
+
+fn site_group_key(entry: &VaultEntry) -> String {
+    if entry.category() == Category::Notes {
+        return format!("note:{}", entry.id());
+    }
+    if let Some(brand) = brands::detect(entry.title(), entry.url()) {
+        return format!("brand:{brand:?}");
+    }
+    if let Some(url) = entry.url() {
+        let host = display_domain(url).trim().to_ascii_lowercase();
+        if !host.is_empty() {
+            return format!("domain:{host}");
+        }
+    }
+    format!("title:{}", entry.title().trim().to_ascii_lowercase())
+}
+
+fn group_entries_for_grid<'a>(
+    entries: Vec<&'a VaultEntry>,
+    sort_order: SortOrder,
+) -> Vec<Vec<&'a VaultEntry>> {
+    let mut groups: Vec<(String, Vec<&'a VaultEntry>)> = Vec::new();
+    for entry in entries {
+        let key = site_group_key(entry);
+        if let Some((_, bucket)) = groups.iter_mut().find(|(k, _)| *k == key) {
+            bucket.push(entry);
+        } else {
+            groups.push((key, vec![entry]));
+        }
+    }
+
+    match sort_order {
+        SortOrder::Alphabetical => {
+            groups.sort_by(|(_, a), (_, b)| {
+                let ta = a
+                    .first()
+                    .map_or_else(String::new, |e| e.title().to_ascii_lowercase());
+                let tb = b
+                    .first()
+                    .map_or_else(String::new, |e| e.title().to_ascii_lowercase());
+                ta.cmp(&tb)
+            });
+        }
+        SortOrder::RecentlyUpdated => {
+            groups.sort_by_key(|(_, list)| {
+                std::cmp::Reverse(list.iter().map(|e| e.updated_at()).max().unwrap_or(0))
+            });
+        }
+        SortOrder::RecentlyUsed => {
+            groups.sort_by_key(|(_, list)| {
+                std::cmp::Reverse(
+                    list.iter()
+                        .filter_map(|e| e.last_used_at())
+                        .max()
+                        .unwrap_or(0),
+                )
+            });
+        }
+    }
+
+    groups.into_iter().map(|(_, list)| list).collect()
+}
+
+fn view_grouped_entry_card<'a>(
+    entries: &[&'a VaultEntry],
+    selected_id: Option<EntryId>,
+) -> Element<'a, Message> {
+    let Some(first) = entries.first() else {
+        return Space::with_width(Length::Fill).into();
+    };
+
+    let any_selected = selected_id.is_some_and(|sel| entries.iter().any(|e| e.id() == sel));
+    let brand_col = theme::brand_color(first.title(), first.url());
+    let accent_strip = container(Space::with_height(3))
+        .style(theme::brand_strip_style(brand_col))
+        .width(Length::Fill);
+
+    let header = container(
+        row![
+            view_card_brand_visual(first, brand_col),
+            Space::with_width(Length::Fill),
+            container(
+                text(format!("{} accounts", entries.len()))
+                    .size(10)
+                    .font(theme::FONT_SEMIBOLD),
+            )
+            .style(theme::muted_pill_style)
+            .padding([3, 8]),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    )
+    .padding([12, 14])
+    .width(Length::Fill);
+
+    let mut accounts_col = column![].spacing(4).width(Length::Fill);
+    for entry in entries {
+        let is_selected = selected_id == Some(entry.id());
+        let account_label = if entry.username().is_empty() {
+            entry.title().to_owned()
+        } else {
+            entry.username().to_owned()
+        };
+        let sub_label = entry.last_used_at().map_or_else(
+            || "Never used".to_owned(),
+            |ts| format!("Last used {}", format_unix_date(ts)),
+        );
+
+        let mut select_row = row![column![
+            text(account_label).size(12).font(theme::FONT_SEMIBOLD),
+            text(sub_label).size(10).style(theme::muted_text_style),
+        ]
+        .spacing(1)
+        .width(Length::Fill),]
+        .spacing(6)
+        .align_y(Alignment::Center);
+
+        if entry.totp_secret().is_some() {
+            select_row = select_row.push(
+                container(text("2FA").size(9).font(theme::FONT_BOLD))
+                    .style(theme::muted_pill_style)
+                    .padding([2, 6]),
+            );
+        }
+
+        let item_row = row![
+            button(select_row)
+                .style(if is_selected {
+                    theme::accent_subtle_button
+                } else {
+                    theme::ghost_button
+                })
+                .on_press(Message::SelectEntry(entry.id()))
+                .width(Length::Fill)
+                .padding([5, 8]),
+            button(text("Copy").size(10).font(theme::FONT_SEMIBOLD))
+                .style(theme::secondary_button)
+                .on_press(Message::CopyText {
+                    label: "Password",
+                    value: entry.password().expose().to_owned(),
+                    is_secret: true,
+                    entry_id: Some(entry.id()),
+                })
+                .padding([5, 9]),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+
+        accounts_col = accounts_col.push(item_row);
+    }
+
+    let body = container(accounts_col).padding([8, 10]).width(Length::Fill);
+
+    container(
+        column![
+            accent_strip,
+            header,
+            horizontal_rule(1).style(theme::subtle_rule),
+            body,
+        ]
+        .width(Length::Fill),
+    )
+    .style(theme::selectable_card_style(any_selected))
+    .width(Length::Fill)
+    .into()
 }
 
 fn view_entry_card(entry: &VaultEntry, selected: bool) -> Element<'_, Message> {
@@ -4149,4 +4321,53 @@ fn file_label(path: &std::path::Path) -> String {
         .and_then(|s| s.to_str())
         .unwrap_or("vault.mypass")
         .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn groups_same_site_accounts_and_keeps_notes_separate() -> mypass_core::VaultResult<()> {
+        let fb1 = VaultEntry::new(
+            "Facebook",
+            "personal@fb.com",
+            SecretString::new("pass1"),
+            Some("https://facebook.com".to_owned()),
+            None,
+            Category::Login,
+        )?;
+        let fb2 = VaultEntry::new(
+            "Facebook Page",
+            "page@fb.com",
+            SecretString::new("pass2"),
+            Some("https://www.facebook.com/login".to_owned()),
+            None,
+            Category::Work,
+        )?;
+        let note1 = VaultEntry::new(
+            "Recovery",
+            "",
+            SecretString::new(""),
+            None,
+            Some(SecretString::new("codes 1")),
+            Category::Notes,
+        )?;
+        let note2 = VaultEntry::new(
+            "Recovery",
+            "",
+            SecretString::new(""),
+            None,
+            Some(SecretString::new("codes 2")),
+            Category::Notes,
+        )?;
+
+        let groups =
+            group_entries_for_grid(vec![&fb1, &fb2, &note1, &note2], SortOrder::Alphabetical);
+        // 1 grouped Facebook card (2 accounts) + 2 separate Note cards = 3 groups
+        assert_eq!(groups.len(), 3);
+        assert!(groups.iter().any(|g| g.len() == 2));
+        assert_eq!(groups.iter().filter(|g| g.len() == 1).count(), 2);
+        Ok(())
+    }
 }
