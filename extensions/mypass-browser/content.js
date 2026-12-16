@@ -3,19 +3,48 @@
   let activePopup = null;
   let activeInput = null;
   let saveToast = null;
+  let isAutofilling = false;
+
+  function queryAllInputs(root = document) {
+    const results = [];
+    const walk = (node) => {
+      if (!node) return;
+      if (node.querySelectorAll) {
+        const inputs = node.querySelectorAll("input");
+        for (const inp of inputs) results.push(inp);
+        const all = node.querySelectorAll("*");
+        for (const el of all) {
+          if (el.shadowRoot) walk(el.shadowRoot);
+        }
+      }
+    };
+    walk(root);
+    return results;
+  }
 
   function isVisible(el) {
     if (!el || el.disabled || el.readOnly) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") return false;
     const rect = el.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
   }
 
   function isPasswordField(el) {
-    return el && el.tagName === "INPUT" && el.type === "password";
+    if (!el || el.tagName !== "INPUT") return false;
+    const type = (el.type || "").toLowerCase();
+    if (type === "password") return true;
+    const ac = (el.autocomplete || "").toLowerCase();
+    if (ac.includes("current-password") || ac.includes("new-password")) return true;
+    if (type === "text") {
+      const hint = `${el.name || ""} ${el.id || ""} ${el.placeholder || ""}`.toLowerCase();
+      if (/(^|[^a-z])(password|passwd|passcode)([^a-z]|$)/.test(hint)) return true;
+    }
+    return false;
   }
 
   function isUsernameOrEmailField(el) {
-    if (!el || el.tagName !== "INPUT") return false;
+    if (!el || el.tagName !== "INPUT" || isPasswordField(el)) return false;
     const type = (el.type || "text").toLowerCase();
     if (!["text", "email", "tel"].includes(type)) return false;
     if (type === "email") return true;
@@ -32,37 +61,96 @@
   }
 
   function findFormPair(focused) {
-    const scope = focused.form || focused.closest("form") || document;
-    const inputs = Array.from(scope.querySelectorAll("input")).filter(isVisible);
+    const formScope = focused.form || focused.closest("form");
+    const formInputs = formScope ? queryAllInputs(formScope).filter(isVisible) : [];
+    const docInputs = queryAllInputs(document).filter(isVisible);
 
     let passField = isPasswordField(focused)
       ? focused
-      : inputs.find((i) => isPasswordField(i)) || null;
+      : formInputs.find((i) => isPasswordField(i)) ||
+        docInputs.find((i) => isPasswordField(i)) ||
+        null;
 
     let userField = isUsernameOrEmailField(focused) ? focused : null;
     if (!userField && passField) {
-      const idx = inputs.indexOf(passField);
+      const pool = formInputs.includes(passField) ? formInputs : docInputs;
+      const idx = pool.indexOf(passField);
       for (let i = idx - 1; i >= 0; i--) {
-        if (isUsernameOrEmailField(inputs[i]) || inputs[i].type === "text") {
-          userField = inputs[i];
+        if (isUsernameOrEmailField(pool[i]) || pool[i].type === "text" || pool[i].type === "email") {
+          userField = pool[i];
           break;
         }
       }
+    }
+    if (!userField && !isPasswordField(focused)) {
+      userField =
+        formInputs.find((i) => isUsernameOrEmailField(i)) ||
+        docInputs.find((i) => isUsernameOrEmailField(i)) ||
+        null;
     }
     return { userField, passField };
   }
 
   function setNativeValue(input, value) {
     if (!input || value == null) return;
-    const proto = Object.getPrototypeOf(input);
-    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    const prevValue = input.value;
+    try {
+      input.focus({ preventScroll: true });
+    } catch {
+      input.focus();
+    }
+
+    const setter =
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set ||
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set;
+
     if (setter) {
       setter.call(input, value);
     } else {
       input.value = value;
     }
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+
+    // Notify React 16+/18+ internal value tracker so controlled inputs keep the new value
+    const tracker = input._valueTracker;
+    if (tracker && typeof tracker.setValue === "function") {
+      tracker.setValue(prevValue === value ? "" : prevValue);
+    }
+
+    input.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        cancelable: true,
+        inputType: "insertText",
+        data: value,
+      })
+    );
     input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Unidentified" }));
+  }
+
+  function fillCredentials(target, secret) {
+    if (!secret) return false;
+    isAutofilling = true;
+    try {
+      const { userField, passField } = findFormPair(target);
+      let filled = false;
+      if (userField && secret.username) {
+        setNativeValue(userField, secret.username);
+        filled = true;
+      }
+      if (passField && secret.password) {
+        setNativeValue(passField, secret.password);
+        filled = true;
+      }
+      if (secret.totp_code && navigator.clipboard) {
+        navigator.clipboard.writeText(secret.totp_code).catch(() => {});
+      }
+      return filled;
+    } finally {
+      setTimeout(() => {
+        isAutofilling = false;
+      }, 100);
+    }
   }
 
   function removePopup() {
@@ -229,17 +317,13 @@
       btn.addEventListener("click", async () => {
         const res = await sendMessage({ action: "get_secret", id: entry.id, domain });
         if (res.ok && res.secret) {
-          const { userField, passField } = findFormPair(target);
-          if (userField && res.secret.username) {
-            setNativeValue(userField, res.secret.username);
-          }
-          if (passField && res.secret.password) {
-            setNativeValue(passField, res.secret.password);
-          }
-          if (res.secret.totp_code && navigator.clipboard) {
-            navigator.clipboard.writeText(res.secret.totp_code).catch(() => {});
-          }
+          fillCredentials(target, res.secret);
           removePopup();
+        } else {
+          const err = document.createElement("div");
+          err.className = "mypass-error-msg";
+          err.textContent = res.message || "Could not fill credential.";
+          container.appendChild(err);
         }
       });
 
@@ -306,6 +390,7 @@
   document.addEventListener(
     "focusin",
     (e) => {
+      if (isAutofilling) return;
       const target = e.target;
       if (activePopup && activePopup.contains(target)) return;
       if (isCredentialField(target)) {
@@ -352,13 +437,11 @@
     if (msg && msg.type === "MYPASS_FILL_TAB" && msg.secret) {
       const target =
         activeInput ||
-        Array.from(document.querySelectorAll("input")).find(isCredentialField) ||
+        queryAllInputs(document).find(isCredentialField) ||
         null;
       if (target) {
-        const { userField, passField } = findFormPair(target);
-        if (userField && msg.secret.username) setNativeValue(userField, msg.secret.username);
-        if (passField && msg.secret.password) setNativeValue(passField, msg.secret.password);
-        sendResponse({ filled: true });
+        const filled = fillCredentials(target, msg.secret);
+        sendResponse({ filled });
       } else {
         sendResponse({ filled: false });
       }
