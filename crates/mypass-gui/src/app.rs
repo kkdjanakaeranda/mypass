@@ -1948,7 +1948,6 @@ fn view_dashboard_kpi_row(
         .count();
     let creds_count = entries.len().saturating_sub(notes_count);
     let totp_count = entries.iter().filter(|e| e.totp_secret().is_some()).count();
-    let (score_color, _) = theme::health_score_colors(health_score);
 
     let health_card = button(
         row![
@@ -1958,7 +1957,7 @@ fn view_dashboard_kpi_row(
                 text(format!("{health_score} / 100"))
                     .size(20)
                     .font(theme::FONT_BOLD)
-                    .color(score_color),
+                    .style(theme::accent_text_style),
                 text("Click for Audit >")
                     .size(10)
                     .style(theme::muted_text_style),

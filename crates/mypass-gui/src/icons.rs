@@ -6,6 +6,9 @@
 use iced::widget::svg;
 use iced::{Color, Element};
 
+use crate::config::AccentColor;
+use crate::theme;
+
 /// Supported minimalist UI icons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
@@ -148,12 +151,12 @@ pub fn health_ring<'a, Message: 'a>(score: u8, size: u16, dark_mode: bool) -> El
     let filled = circumference * (f32::from(clamped) / 100.0);
     let remaining = (circumference - filled).max(0.0);
 
-    let ring_hex = match clamped {
-        80..=100 => "#22C55E",
-        50..=79 => "#F59E0B",
-        _ => "#EF4444",
+    let (ring_hex, track_hex) = match theme::current_accent() {
+        AccentColor::Coral => ("#F25C54", if dark_mode { "#2E344A" } else { "#ECE2E4" }),
+        AccentColor::Ocean => ("#3B82F6", if dark_mode { "#273856" } else { "#DCE6F4" }),
+        AccentColor::Emerald => ("#10B981", if dark_mode { "#264244" } else { "#D8ECE4" }),
+        AccentColor::Violet => ("#8B5CF6", if dark_mode { "#362F5C" } else { "#E4DEF5" }),
     };
-    let track_hex = if dark_mode { "#2A364E" } else { "#E2E8F0" };
 
     let svg_markup = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
