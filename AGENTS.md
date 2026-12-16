@@ -95,3 +95,23 @@ All commits MUST follow [Conventional Commits](https://www.conventionalcommits.o
 2. **Clean Working Tree**: Never commit `target/`, `*.mypass`, `*.dat`, `*.vault`, `*.tmp`, `*.bak`, `.env`, or any real/test user secrets.
 3. **Never Bypass Hooks or Checks**: Fix lint/test failures properly instead of suppressing warnings without a documented justification.
 4. **Verify Before Commit**: Always inspect `git status` and `git diff --staged` before running `git commit`.
+
+---
+
+## 7. Release & Versioning Workflow (GitHub Actions)
+
+Releases are automated via `.github/workflows/release.yml` and integrated with the official website (`mypass-web`).
+
+1. **Version Bump Checklist** (before tagging a new release `vX.Y.Z`):
+   - Update `version` in `Cargo.toml` (`[workspace.package]`).
+   - Update `version` in `extensions/mypass-browser/manifest.json`.
+   - Update `$version` and assembly version attributes in `scripts/build-installer.ps1`.
+2. **Pre-Release Verification**:
+   - Ensure `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` all pass.
+3. **Publish via Git Tag**:
+   ```powershell
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+4. **Artifact Contract with `mypass-web`**:
+   - The release workflow preserves all previous releases and uploads **both** `MyPass-Setup.exe` (unversioned latest pointer used by `mypass-web`'s `releases/latest/download/MyPass-Setup.exe`) and `MyPass-Setup-X.Y.Z.exe`. Never remove or rename `MyPass-Setup.exe` from the release assets.
