@@ -1,6 +1,8 @@
 :root {
   --mp-accent: #f25c54;
   --mp-accent-hover: #e04a42;
+  --mp-grad-start: #d9383a;
+  --mp-grad-end: #ff7e6b;
   --mp-accent-soft: rgba(242, 92, 84, 0.12);
   --mp-accent-border: rgba(242, 92, 84, 0.35);
   --mp-canvas: #eef2f7;
@@ -15,6 +17,8 @@
 :root[data-mypass-accent="ocean"] {
   --mp-accent: #2563eb;
   --mp-accent-hover: #1d4ed8;
+  --mp-grad-start: #1d4ed8;
+  --mp-grad-end: #60a5fa;
   --mp-accent-soft: rgba(37, 99, 235, 0.12);
   --mp-accent-border: rgba(37, 99, 235, 0.35);
 }
@@ -22,6 +26,8 @@
 :root[data-mypass-accent="emerald"] {
   --mp-accent: #10b981;
   --mp-accent-hover: #059669;
+  --mp-grad-start: #059669;
+  --mp-grad-end: #34d399;
   --mp-accent-soft: rgba(16, 185, 129, 0.12);
   --mp-accent-border: rgba(16, 185, 129, 0.35);
 }
@@ -29,6 +35,8 @@
 :root[data-mypass-accent="violet"] {
   --mp-accent: #7c3aed;
   --mp-accent-hover: #6d28d9;
+  --mp-grad-start: #6d28d9;
+  --mp-grad-end: #a78bfa;
   --mp-accent-soft: rgba(124, 58, 237, 0.12);
   --mp-accent-border: rgba(124, 58, 237, 0.35);
 }
