@@ -123,15 +123,17 @@ impl Palette {
     /// Resolves colors for either [`Theme::Dark`] or [`Theme::Light`].
     #[must_use]
     pub fn from_theme(theme: &Theme) -> Self {
-        let (accent, accent_hover, soft_dark, soft_light) = accent_tokens(current_accent());
+        let active = current_accent();
+        let (accent, accent_hover, soft_dark, soft_light) = accent_tokens(active);
         if matches!(theme, Theme::Dark) {
+            let (app_bg, sidebar_bg, card_bg, field_bg, card_border) = dark_surfaces(active);
             Self {
-                app_bg: Color::from_rgb8(12, 17, 29),
-                sidebar_bg: Color::from_rgb8(17, 24, 39),
-                card_bg: Color::from_rgb8(23, 32, 51),
-                field_bg: Color::from_rgb8(30, 41, 59),
-                card_border: Color::from_rgb8(42, 54, 78),
-                subtle_border: Color::from_rgb8(31, 41, 61),
+                app_bg,
+                sidebar_bg,
+                card_bg,
+                field_bg,
+                card_border,
+                subtle_border: field_bg,
                 accent,
                 accent_hover,
                 accent_soft: soft_dark,
@@ -145,18 +147,19 @@ impl Palette {
                 favorite: Color::from_rgb8(251, 191, 36),
                 favorite_soft: Color::from_rgba8(251, 191, 36, 0.16),
                 selected_bg: soft_dark,
-                hover_bg: Color::from_rgb8(31, 41, 61),
+                hover_bg: field_bg,
                 text: Color::from_rgb8(241, 245, 249),
                 muted_text: Color::from_rgb8(148, 163, 184),
             }
         } else {
+            let (app_bg, field_bg, card_border, subtle_border) = light_surfaces(active);
             Self {
-                app_bg: Color::from_rgb8(238, 242, 247),
+                app_bg,
                 sidebar_bg: Color::WHITE,
                 card_bg: Color::WHITE,
-                field_bg: Color::from_rgb8(243, 245, 249),
-                card_border: Color::from_rgb8(226, 232, 240),
-                subtle_border: Color::from_rgb8(235, 239, 246),
+                field_bg,
+                card_border,
+                subtle_border,
                 accent,
                 accent_hover,
                 accent_soft: soft_light,
@@ -170,11 +173,73 @@ impl Palette {
                 favorite: Color::from_rgb8(217, 119, 6),
                 favorite_soft: Color::from_rgba8(245, 158, 11, 0.14),
                 selected_bg: soft_light,
-                hover_bg: Color::from_rgb8(241, 245, 249),
+                hover_bg: field_bg,
                 text: Color::from_rgb8(30, 41, 59),
                 muted_text: Color::from_rgb8(116, 128, 146),
             }
         }
+    }
+}
+
+fn dark_surfaces(accent: AccentColor) -> (Color, Color, Color, Color, Color) {
+    match accent {
+        AccentColor::Coral => (
+            Color::from_rgb8(13, 16, 26),
+            Color::from_rgb8(18, 22, 35),
+            Color::from_rgb8(24, 30, 47),
+            Color::from_rgb8(31, 39, 58),
+            Color::from_rgb8(46, 52, 74),
+        ),
+        AccentColor::Ocean => (
+            Color::from_rgb8(10, 17, 30),
+            Color::from_rgb8(14, 23, 40),
+            Color::from_rgb8(20, 32, 54),
+            Color::from_rgb8(27, 41, 66),
+            Color::from_rgb8(39, 56, 86),
+        ),
+        AccentColor::Emerald => (
+            Color::from_rgb8(10, 20, 22),
+            Color::from_rgb8(14, 27, 29),
+            Color::from_rgb8(20, 37, 40),
+            Color::from_rgb8(26, 47, 50),
+            Color::from_rgb8(38, 66, 68),
+        ),
+        AccentColor::Violet => (
+            Color::from_rgb8(15, 13, 28),
+            Color::from_rgb8(21, 18, 39),
+            Color::from_rgb8(29, 25, 53),
+            Color::from_rgb8(38, 33, 68),
+            Color::from_rgb8(54, 47, 92),
+        ),
+    }
+}
+
+fn light_surfaces(accent: AccentColor) -> (Color, Color, Color, Color) {
+    match accent {
+        AccentColor::Coral => (
+            Color::from_rgb8(246, 242, 243),
+            Color::from_rgb8(249, 245, 246),
+            Color::from_rgb8(236, 226, 228),
+            Color::from_rgb8(242, 234, 236),
+        ),
+        AccentColor::Ocean => (
+            Color::from_rgb8(238, 243, 250),
+            Color::from_rgb8(243, 247, 253),
+            Color::from_rgb8(220, 230, 244),
+            Color::from_rgb8(231, 239, 249),
+        ),
+        AccentColor::Emerald => (
+            Color::from_rgb8(237, 246, 243),
+            Color::from_rgb8(242, 249, 246),
+            Color::from_rgb8(216, 236, 228),
+            Color::from_rgb8(228, 243, 237),
+        ),
+        AccentColor::Violet => (
+            Color::from_rgb8(242, 240, 250),
+            Color::from_rgb8(246, 244, 253),
+            Color::from_rgb8(228, 222, 245),
+            Color::from_rgb8(236, 232, 249),
+        ),
     }
 }
 
@@ -278,16 +343,16 @@ pub fn card_style(theme: &Theme) -> container::Style {
 /// Full-height left brand hero panel for the edge-to-edge split opening screen.
 #[must_use]
 pub fn auth_hero_left_style(theme: &Theme) -> container::Style {
+    let p = Palette::from_theme(theme);
     if matches!(theme, Theme::Dark) {
         container::Style {
-            background: Some(Color::from_rgb8(17, 24, 39).into()),
-            text_color: Some(Color::from_rgb8(241, 245, 249)),
+            background: Some(p.sidebar_bg.into()),
+            text_color: Some(p.text),
             ..Default::default()
         }
     } else {
-        let (accent, _, _, _) = accent_tokens(current_accent());
         container::Style {
-            background: Some(accent.into()),
+            background: Some(p.accent.into()),
             text_color: Some(Color::WHITE),
             ..Default::default()
         }
@@ -316,7 +381,7 @@ pub fn auth_hero_right_style(theme: &Theme) -> container::Style {
 #[must_use]
 pub fn auth_hero_halo_style(theme: &Theme) -> container::Style {
     let bg = if matches!(theme, Theme::Dark) {
-        Color::from_rgba8(242, 92, 84, 0.14)
+        Palette::from_theme(theme).accent_soft
     } else {
         Color::from_rgba8(255, 255, 255, 0.20)
     };
@@ -404,7 +469,7 @@ pub fn auth_hero_link_button(theme: &Theme, status: button::Status) -> button::S
 pub fn welcome_circle_style(theme: &Theme) -> container::Style {
     let p = Palette::from_theme(theme);
     container::Style {
-        background: Some(p.field_bg.into()),
+        background: Some(p.accent_soft.into()),
         border: Border {
             radius: 999.0.into(),
             ..Default::default()
@@ -439,6 +504,22 @@ pub fn code_display_style(theme: &Theme) -> container::Style {
         border: Border {
             color: p.card_border,
             width: 1.2,
+            radius: 12.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
+/// Accent-tinted alert banner style that harmonizes with the active [`AccentColor`].
+#[must_use]
+pub fn accent_banner_style(theme: &Theme) -> container::Style {
+    let p = Palette::from_theme(theme);
+    container::Style {
+        background: Some(p.accent_soft.into()),
+        text_color: Some(p.text),
+        border: Border {
+            color: p.accent,
+            width: 1.0,
             radius: 12.0.into(),
         },
         ..Default::default()
@@ -954,6 +1035,27 @@ pub fn danger_button(theme: &Theme, status: button::Status) -> button::Style {
         border: Border {
             radius: 9.0.into(),
             ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// Soft-tinted accent button that harmonizes with the active [`AccentColor`].
+#[must_use]
+pub fn accent_subtle_button(theme: &Theme, status: button::Status) -> button::Style {
+    let p = Palette::from_theme(theme);
+    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    button::Style {
+        background: Some(if hovered { p.accent } else { p.accent_soft }.into()),
+        text_color: if hovered { Color::WHITE } else { p.accent },
+        border: Border {
+            color: if hovered {
+                p.accent
+            } else {
+                Color::TRANSPARENT
+            },
+            width: 1.0,
+            radius: 9.0.into(),
         },
         ..Default::default()
     }

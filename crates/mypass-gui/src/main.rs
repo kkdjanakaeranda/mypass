@@ -10,15 +10,12 @@ mod logo;
 mod theme;
 
 use app::MyPassApp;
+use config::AppConfig;
 use iced::{window, Size};
 
 fn main() -> iced::Result {
-    let icon = window::icon::from_rgba(
-        logo::WINDOW_ICON_RGBA.to_vec(),
-        logo::WINDOW_ICON_SIZE,
-        logo::WINDOW_ICON_SIZE,
-    )
-    .ok();
+    let startup_accent = AppConfig::load().accent;
+    let icon = logo::window_icon(startup_accent);
 
     iced::application(MyPassApp::title, MyPassApp::update, MyPassApp::view)
         .theme(MyPassApp::theme)

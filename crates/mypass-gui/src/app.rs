@@ -384,6 +384,10 @@ impl MyPassApp {
                 self.config.accent = accent;
                 theme::set_accent(accent);
                 self.config.save();
+                if let Some(icon) = logo::window_icon(accent) {
+                    return window::get_latest()
+                        .and_then(move |id| window::change_icon(id, icon.clone()));
+                }
             }
             Message::DismissWelcomeBanner => {
                 self.config.show_welcome_banner = false;
@@ -1420,7 +1424,7 @@ impl MyPassApp {
                     .spacing(1)
                     .align_x(Alignment::End),
                     button(text("Lock").size(12).font(theme::FONT_SEMIBOLD))
-                        .style(theme::danger_subtle_button)
+                        .style(theme::accent_subtle_button)
                         .on_press(Message::LockVault)
                         .padding([8, 12]),
                 ]
@@ -1525,7 +1529,7 @@ fn view_search_box<'a>(query: &'a str, palette: &theme::Palette) -> Element<'a, 
     container(inner)
         .style(theme::search_box_style)
         .padding([3, 12])
-        .width(340)
+        .width(300)
         .into()
 }
 
@@ -2097,20 +2101,20 @@ fn view_dashboard_security_alert(
                 text("Security Attention Needed")
                     .size(13)
                     .font(theme::FONT_BOLD)
-                    .style(theme::danger_text_style),
+                    .style(theme::accent_text_style),
                 text(summary).size(12).style(theme::muted_text_style),
             ]
             .spacing(2)
             .width(Length::Fill),
             button(text("Review Audit >").size(12).font(theme::FONT_SEMIBOLD))
-                .style(theme::danger_subtle_button)
+                .style(theme::accent_subtle_button)
                 .on_press(Message::OpenHealthAudit)
                 .padding([7, 14]),
         ]
         .spacing(12)
         .align_y(Alignment::Center),
     )
-    .style(theme::warning_bar_style)
+    .style(theme::accent_banner_style)
     .padding([12, 16])
     .width(Length::Fill)
     .into()
@@ -3606,7 +3610,7 @@ fn view_totp_section<'a>(
             let bar_color = if totp.remaining_seconds <= 5 {
                 iced::Color::from_rgb(0.94, 0.27, 0.27)
             } else {
-                iced::Color::from_rgb(0.95, 0.36, 0.33)
+                theme::accent_tokens(theme::current_accent()).0
             };
             let formatted_code = match (totp.code.get(..3), totp.code.get(3..)) {
                 (Some(a), Some(b)) => format!("{a} {b}"),
