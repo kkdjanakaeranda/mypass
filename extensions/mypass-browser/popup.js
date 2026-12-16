@@ -13,12 +13,21 @@ function setStatus(msg) {
   }
 }
 
+function applyTheme(theme) {
+  if (!theme) return;
+  document.documentElement.setAttribute("data-mypass-accent", theme.accent || "coral");
+  document.documentElement.setAttribute("data-mypass-dark", theme.dark_mode ? "true" : "false");
+}
+
 function sendHost(payload) {
   return new Promise((resolve) => {
     chrome.runtime.sendMessage(payload, (resp) => {
       if (chrome.runtime.lastError) {
         resolve({ ok: false, unlocked: false, message: chrome.runtime.lastError.message });
       } else {
+        if (resp && resp.theme) {
+          applyTheme(resp.theme);
+        }
         resolve(resp || { ok: false, unlocked: false, message: "No response." });
       }
     });

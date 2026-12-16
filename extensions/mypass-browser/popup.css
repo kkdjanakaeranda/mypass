@@ -1,3 +1,48 @@
+:root {
+  --mp-accent: #f25c54;
+  --mp-accent-hover: #e04a42;
+  --mp-accent-soft: rgba(242, 92, 84, 0.12);
+  --mp-accent-border: rgba(242, 92, 84, 0.35);
+  --mp-canvas: #eef2f7;
+  --mp-surface: #ffffff;
+  --mp-input-bg: #f8fafc;
+  --mp-border: #e2e8f0;
+  --mp-input-border: #cbd5e1;
+  --mp-text: #1e293b;
+  --mp-muted: #64748b;
+}
+
+:root[data-mypass-accent="ocean"] {
+  --mp-accent: #2563eb;
+  --mp-accent-hover: #1d4ed8;
+  --mp-accent-soft: rgba(37, 99, 235, 0.12);
+  --mp-accent-border: rgba(37, 99, 235, 0.35);
+}
+
+:root[data-mypass-accent="emerald"] {
+  --mp-accent: #10b981;
+  --mp-accent-hover: #059669;
+  --mp-accent-soft: rgba(16, 185, 129, 0.12);
+  --mp-accent-border: rgba(16, 185, 129, 0.35);
+}
+
+:root[data-mypass-accent="violet"] {
+  --mp-accent: #7c3aed;
+  --mp-accent-hover: #6d28d9;
+  --mp-accent-soft: rgba(124, 58, 237, 0.12);
+  --mp-accent-border: rgba(124, 58, 237, 0.35);
+}
+
+:root[data-mypass-dark="true"] {
+  --mp-canvas: #0b1120;
+  --mp-surface: #151c2c;
+  --mp-input-bg: #0f172a;
+  --mp-border: #263248;
+  --mp-input-border: #334155;
+  --mp-text: #f1f5f9;
+  --mp-muted: #94a3b8;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -6,8 +51,8 @@
 
 body {
   width: 330px;
-  background: #eef2f7;
-  color: #1e293b;
+  background: var(--mp-canvas);
+  color: var(--mp-text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -16,8 +61,8 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 12px 14px;
-  background: #ffffff;
-  border-bottom: 1px solid #e2e8f0;
+  background: var(--mp-surface);
+  border-bottom: 1px solid var(--mp-border);
 }
 
 .brand {
@@ -39,7 +84,7 @@ body {
 
 .brand-sub {
   font-size: 11px;
-  color: #64748b;
+  color: var(--mp-muted);
 }
 
 .main {
@@ -47,8 +92,8 @@ body {
 }
 
 .card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--mp-surface);
+  border: 1px solid var(--mp-border);
   border-radius: 12px;
   padding: 14px;
 }
@@ -56,7 +101,7 @@ body {
 .label {
   font-size: 10px;
   font-weight: 700;
-  color: #64748b;
+  color: var(--mp-muted);
   letter-spacing: 0.04em;
   margin-bottom: 6px;
 }
@@ -64,25 +109,25 @@ body {
 .input {
   width: 100%;
   padding: 9px 11px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--mp-input-border);
   border-radius: 9px;
   font-size: 13px;
-  background: #f8fafc;
-  color: #0f172a;
+  background: var(--mp-input-bg);
+  color: var(--mp-text);
   outline: none;
   margin-bottom: 10px;
 }
 
 .input:focus {
-  border-color: #f25c54;
-  background: #ffffff;
+  border-color: var(--mp-accent);
+  background: var(--mp-surface);
 }
 
 .primary-btn {
   width: 100%;
   border: none;
   border-radius: 9px;
-  background: #f25c54;
+  background: var(--mp-accent);
   color: #ffffff;
   font-size: 13px;
   font-weight: 600;
@@ -91,14 +136,14 @@ body {
 }
 
 .primary-btn:hover {
-  background: #e04a42;
+  background: var(--mp-accent-hover);
 }
 
 .ghost-btn {
-  border: 1px solid #fecaca;
+  border: 1px solid var(--mp-accent-border);
   border-radius: 8px;
-  background: rgba(242, 92, 84, 0.1);
-  color: #dc2626;
+  background: var(--mp-accent-soft);
+  color: var(--mp-accent);
   font-size: 11px;
   font-weight: 600;
   padding: 5px 10px;
@@ -111,22 +156,22 @@ body {
   gap: 10px;
   padding: 9px 10px;
   border-radius: 10px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
+  border: 1px solid var(--mp-border);
+  background: var(--mp-surface);
   margin-bottom: 8px;
   cursor: pointer;
 }
 
 .entry-row:hover {
-  border-color: #f25c54;
-  background: #fff7f7;
+  border-color: var(--mp-accent);
+  background: var(--mp-accent-soft);
 }
 
 .avatar {
   width: 32px;
   height: 32px;
   border-radius: 9px;
-  background: #f25c54;
+  background: var(--mp-accent);
   color: #ffffff;
   font-weight: 700;
   font-size: 13px;
@@ -151,7 +196,7 @@ body {
 
 .entry-user {
   font-size: 11px;
-  color: #64748b;
+  color: var(--mp-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -160,8 +205,8 @@ body {
 .fill-pill {
   font-size: 11px;
   font-weight: 600;
-  color: #f25c54;
-  background: rgba(242, 92, 84, 0.12);
+  color: var(--mp-accent);
+  background: var(--mp-accent-soft);
   padding: 4px 9px;
   border-radius: 999px;
 }
@@ -169,9 +214,9 @@ body {
 .status {
   padding: 8px 14px;
   font-size: 11px;
-  color: #dc2626;
-  background: #fef2f2;
-  border-top: 1px solid #fecaca;
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+  border-top: 1px solid rgba(239, 68, 68, 0.25);
 }
 
 .hidden {

@@ -7,6 +7,24 @@
   let lastAutofilled = null;
   let typedUsername = "";
   let typedPassword = "";
+  let currentTheme = { dark_mode: false, accent: "coral" };
+
+  function applyThemeToElement(el) {
+    if (!el || !currentTheme) return;
+    el.setAttribute("data-mypass-accent", currentTheme.accent || "coral");
+    el.setAttribute("data-mypass-dark", currentTheme.dark_mode ? "true" : "false");
+  }
+
+  function updateThemeFromResponse(resp) {
+    if (resp && resp.theme) {
+      currentTheme = {
+        dark_mode: Boolean(resp.theme.dark_mode),
+        accent: resp.theme.accent || "coral",
+      };
+      if (activePopup) applyThemeToElement(activePopup);
+      if (saveToast) applyThemeToElement(saveToast);
+    }
+  }
 
   function queryAllInputs(root = document) {
     const results = [];
@@ -259,6 +277,7 @@
           if (chrome.runtime.lastError) {
             resolve({ ok: false, unlocked: false, message: chrome.runtime.lastError.message });
           } else {
+            updateThemeFromResponse(resp);
             resolve(resp || { ok: false, unlocked: false, message: "No response from MyPass." });
           }
         });
@@ -274,6 +293,7 @@
 
     const popup = document.createElement("div");
     popup.className = "mypass-inline-popup";
+    applyThemeToElement(popup);
     popup.addEventListener("mousedown", (e) => {
       // Keep popup open when clicking inside it
       if (e.target.tagName !== "INPUT") {
@@ -423,6 +443,8 @@
 
     const toast = document.createElement("div");
     toast.className = "mypass-save-toast";
+    applyThemeToElement(toast);
+    sendMessage({ action: "status" });
 
     const header = document.createElement("div");
     header.className = "mypass-inline-brand";

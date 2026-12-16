@@ -110,6 +110,15 @@ impl fmt::Debug for FillSecret {
     }
 }
 
+/// Active desktop UI appearance preferences synced to the browser extension.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiTheme {
+    /// Whether dark mode is enabled in `MyPass`.
+    pub dark_mode: bool,
+    /// Accent color name (`"coral"`, `"ocean"`, `"emerald"`, or `"violet"`).
+    pub accent: String,
+}
+
 /// Outgoing JSON message sent back to the browser extension.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct HostResponse {
@@ -132,6 +141,9 @@ pub struct HostResponse {
     /// Optional status or error message (never contains raw secrets).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// Current `MyPass` desktop UI theme (accent color & dark/light mode).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<UiTheme>,
 }
 
 impl HostResponse {
@@ -146,6 +158,7 @@ impl HostResponse {
             entries: None,
             secret: None,
             message: Some(msg.into()),
+            theme: None,
         }
     }
 }
@@ -216,6 +229,7 @@ mod tests {
             entries: None,
             secret: None,
             message: None,
+            theme: None,
         };
         write_frame(&mut buf, &resp)?;
 
