@@ -7,6 +7,7 @@ mod browser_bridge;
 mod config;
 mod icons;
 mod logo;
+mod passkey;
 mod theme;
 
 use app::MyPassApp;

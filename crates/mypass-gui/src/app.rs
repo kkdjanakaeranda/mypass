@@ -25,6 +25,7 @@ use crate::browser_bridge::{self, BridgeStatus};
 use crate::config::{AccentColor, AppConfig};
 use crate::icons::{self, Icon};
 use crate::logo;
+use crate::passkey;
 use crate::theme;
 
 const AUTO_LOCK_SECONDS: u64 = 300;
@@ -140,6 +141,8 @@ struct UnlockedState {
     panel: MainPanel,
     pending_confirm: PendingConfirm,
     bridge_configured: bool,
+    extension_guide_open: bool,
+    guide_extension_id: String,
 }
 
 enum MainPanel {
@@ -189,10 +192,12 @@ struct ChangePasswordForm {
     show_passwords: bool,
     extension_id: String,
     bridge_status: BridgeStatus,
+    passkey_password: String,
+    passkey_enrolled: bool,
 }
 
 impl ChangePasswordForm {
-    fn open() -> Self {
+    fn open(vault_path: &std::path::Path) -> Self {
         let bridge_status = browser_bridge::check_status();
         let extension_id = bridge_status.extension_id.clone().unwrap_or_default();
         Self {
@@ -202,6 +207,8 @@ impl ChangePasswordForm {
             show_passwords: false,
             extension_id,
             bridge_status,
+            passkey_password: String::new(),
+            passkey_enrolled: passkey::is_enrolled(vault_path),
         }
     }
 }
@@ -233,6 +240,7 @@ pub enum Message {
     ConfirmPasswordChanged(String),
     ToggleShowAuthPassword(bool),
     SubmitAuth,
+    UnlockWithPasskey,
     BrowseOpenVault,
     BrowseNewVault,
     SwitchRecentVault(PathBuf),
@@ -308,6 +316,18 @@ pub enum Message {
     BrowserExtensionIdChanged(String),
     ConnectBrowserBridge,
     OpenExtensionFolder,
+
+    // Windows Hello / Passkey quick unlock
+    PasskeyPasswordChanged(String),
+    EnablePasskey,
+    DisablePasskey,
+
+    // Interactive Browser Extension Setup Guide popup
+    OpenExtensionGuide,
+    CloseExtensionGuide,
+    DismissExtensionGuideForever,
+    GuideExtensionIdChanged(String),
+    ConnectFromExtensionGuide,
 
     // Google Chrome CSV Import & Export
     ImportChromeCsv,
@@ -533,6 +553,9 @@ impl MyPassApp {
 
                 match result {
                     Ok(session) => {
+                        let bridge_configured = browser_bridge::check_status().configured;
+                        let extension_guide_open =
+                            !bridge_configured && !self.config.dismiss_extension_guide;
                         self.config.record_vault(&path);
                         self.screen = Screen::Unlocked(Box::new(UnlockedState {
                             session,
@@ -544,11 +567,48 @@ impl MyPassApp {
                             show_detail_password: false,
                             panel: MainPanel::VaultGrid,
                             pending_confirm: PendingConfirm::None,
-                            bridge_configured: browser_bridge::check_status().configured,
+                            bridge_configured,
+                            extension_guide_open,
+                            guide_extension_id: String::new(),
                         }));
                         self.status_message = None;
                     }
                     Err(err) => self.set_error(err.to_string()),
+                }
+            }
+            Message::UnlockWithPasskey => {
+                let path = locked.vault_path.clone();
+                match passkey::unlock(&path) {
+                    Ok(secret) => {
+                        let storage = AtomicFileStorage::new(&path);
+                        match VaultSession::unlock(storage, &secret) {
+                            Ok(session) => {
+                                let bridge_configured = browser_bridge::check_status().configured;
+                                let extension_guide_open =
+                                    !bridge_configured && !self.config.dismiss_extension_guide;
+                                self.config.record_vault(&path);
+                                self.screen = Screen::Unlocked(Box::new(UnlockedState {
+                                    session,
+                                    vault_path: path,
+                                    search_query: String::new(),
+                                    filter: SidebarFilter::All,
+                                    sort_order: SortOrder::Alphabetical,
+                                    selected_entry: None,
+                                    show_detail_password: false,
+                                    panel: MainPanel::VaultGrid,
+                                    pending_confirm: PendingConfirm::None,
+                                    bridge_configured,
+                                    extension_guide_open,
+                                    guide_extension_id: String::new(),
+                                }));
+                                self.status_message = None;
+                            }
+                            Err(err) => self.set_error(format!(
+                                "Passkey verified, but vault unlock failed ({err}). Use Master Password and re-enable Windows Hello."
+                            )),
+                        }
+                    }
+                    Err(err) => self.set_error(err),
                 }
             }
             _ => {}
@@ -803,7 +863,8 @@ impl MyPassApp {
                 unlocked.panel = MainPanel::HealthAudit;
             }
             Message::OpenChangePassword => {
-                unlocked.panel = MainPanel::ChangeMasterPassword(ChangePasswordForm::open());
+                unlocked.panel =
+                    MainPanel::ChangeMasterPassword(ChangePasswordForm::open(&unlocked.vault_path));
             }
             Message::BrowserExtensionIdChanged(v) => {
                 if let MainPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
@@ -826,16 +887,94 @@ impl MyPassApp {
                 }
             }
             Message::OpenExtensionFolder => {
-                if let MainPanel::ChangeMasterPassword(form) = &unlocked.panel {
-                    if let Some(dir) = &form.bridge_status.extension_dir {
-                        if browser_bridge::open_folder(dir) {
-                            self.set_info("Opened extensions/mypass-browser folder.");
-                        } else {
-                            self.set_error("Could not open extension folder.");
-                        }
+                let dir = browser_bridge::check_status().extension_dir;
+                if let Some(dir) = dir {
+                    if browser_bridge::open_folder(&dir) {
+                        self.set_info("Opened extensions/mypass-browser folder.");
                     } else {
-                        self.set_error("Could not locate extensions/mypass-browser folder.");
+                        self.set_error("Could not open extension folder.");
                     }
+                } else {
+                    self.set_error("Could not locate extensions/mypass-browser folder.");
+                }
+            }
+            Message::PasskeyPasswordChanged(v) => {
+                if let MainPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
+                    form.passkey_password = v;
+                }
+            }
+            Message::EnablePasskey => {
+                let vault_path = unlocked.vault_path.clone();
+                let raw_pw = if let MainPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
+                    std::mem::take(&mut form.passkey_password)
+                } else {
+                    String::new()
+                };
+                if raw_pw.is_empty() {
+                    self.set_error("Enter your current master password to enable Windows Hello.");
+                } else {
+                    let secret = SecretString::new(raw_pw);
+                    // Verify password against the actual vault before enrolling Windows Hello
+                    match VaultSession::unlock(AtomicFileStorage::new(&vault_path), &secret) {
+                        Ok(verified_session) => {
+                            let _ = verified_session.lock();
+                            match passkey::enroll(&vault_path, &secret) {
+                                Ok(()) => {
+                                    if let MainPanel::ChangeMasterPassword(form) =
+                                        &mut unlocked.panel
+                                    {
+                                        form.passkey_enrolled = true;
+                                    }
+                                    self.set_info(
+                                        "Windows Hello / Passkey unlock enabled for this vault.",
+                                    );
+                                }
+                                Err(err) => self.set_error(err),
+                            }
+                        }
+                        Err(_) => {
+                            self.set_error(
+                                "Incorrect master password — Windows Hello not enabled.",
+                            );
+                        }
+                    }
+                }
+            }
+            Message::DisablePasskey => {
+                passkey::disable(&unlocked.vault_path);
+                if let MainPanel::ChangeMasterPassword(form) = &mut unlocked.panel {
+                    form.passkey_enrolled = false;
+                    form.passkey_password.zeroize();
+                }
+                self.set_info("Windows Hello / Passkey unlock disabled.");
+            }
+            Message::OpenExtensionGuide => {
+                unlocked.extension_guide_open = true;
+                unlocked.panel = MainPanel::VaultGrid;
+            }
+            Message::CloseExtensionGuide => {
+                unlocked.extension_guide_open = false;
+            }
+            Message::DismissExtensionGuideForever => {
+                unlocked.extension_guide_open = false;
+                self.config.dismiss_extension_guide = true;
+                self.config.save();
+            }
+            Message::GuideExtensionIdChanged(v) => {
+                unlocked.guide_extension_id = v;
+            }
+            Message::ConnectFromExtensionGuide => {
+                let ext_id = unlocked.guide_extension_id.clone();
+                match browser_bridge::register_native_host(&ext_id) {
+                    Ok(normalized_id) => {
+                        unlocked.guide_extension_id = normalized_id;
+                        unlocked.bridge_configured = browser_bridge::check_status().configured;
+                        unlocked.extension_guide_open = false;
+                        self.set_info(
+                            "Browser autofill connected! Reload MyPass in chrome://extensions.",
+                        );
+                    }
+                    Err(err) => self.set_error(err),
                 }
             }
             Message::ImportChromeCsv => {
@@ -1004,8 +1143,18 @@ impl MyPassApp {
 
         match unlocked.session.change_master_password(&cur, &next) {
             Ok(()) => {
+                let had_passkey = passkey::is_enrolled(&unlocked.vault_path);
+                if had_passkey {
+                    passkey::disable(&unlocked.vault_path);
+                }
                 unlocked.panel = MainPanel::VaultGrid;
-                self.set_info("Master password rotated and vault re-encrypted.");
+                if had_passkey {
+                    self.set_info(
+                        "Master password rotated. Re-enable Windows Hello / Passkey in Settings.",
+                    );
+                } else {
+                    self.set_info("Master password rotated and vault re-encrypted.");
+                }
             }
             Err(err) => self.set_error(err.to_string()),
         }
@@ -1393,6 +1542,10 @@ impl MyPassApp {
             .padding([13, 20]),
         );
 
+        if locked.vault_exists && passkey::is_enrolled(&locked.vault_path) {
+            form_col = form_col.push(view_passkey_unlock_button());
+        }
+
         if let Some(recent) = self.view_recent_vaults(&locked.vault_path) {
             form_col = form_col.push(Space::with_height(8)).push(recent);
         }
@@ -1609,6 +1762,10 @@ impl MyPassApp {
             unlocked.filter == SidebarFilter::All && unlocked.search_query.trim().is_empty();
 
         let mut left_col = column![].spacing(18).width(Length::Fill);
+
+        if unlocked.extension_guide_open && !unlocked.bridge_configured {
+            left_col = left_col.push(view_extension_guide_popup(unlocked));
+        }
 
         if unlocked.filter == SidebarFilter::Trash {
             left_col = left_col.push(view_trash_panel(unlocked));
@@ -3726,6 +3883,7 @@ fn view_settings(
             Space::with_width(Length::Fill),
         ],
         view_appearance_card(dark_mode, active_accent),
+        view_passkey_card(form),
         view_browser_integration_card(form),
         view_import_export_card(),
         view_master_password_card(form),
@@ -3802,6 +3960,199 @@ fn view_appearance_card(dark_mode: bool, active_accent: AccentColor) -> Element<
     container(card_col)
         .style(theme::card_style)
         .padding(24)
+        .width(Length::Fill)
+        .into()
+}
+
+fn view_passkey_unlock_button() -> Element<'static, Message> {
+    button(
+        container(
+            text("Unlock with Windows Hello / Passkey")
+                .size(13)
+                .font(theme::FONT_SEMIBOLD),
+        )
+        .width(Length::Fill)
+        .center_x(Length::Fill),
+    )
+    .style(theme::accent_subtle_button)
+    .on_press(Message::UnlockWithPasskey)
+    .width(Length::Fill)
+    .padding([11, 18])
+    .into()
+}
+
+fn view_passkey_card(form: &ChangePasswordForm) -> Element<'_, Message> {
+    let status_pill = if form.passkey_enrolled {
+        container(text("Enabled").size(11).font(theme::FONT_SEMIBOLD))
+            .style(theme::colored_pill_style(
+                iced::Color::from_rgb(0.08, 0.65, 0.42),
+                iced::Color::from_rgba(0.08, 0.65, 0.42, 0.14),
+            ))
+            .padding([4, 10])
+    } else {
+        container(text("Not Enabled").size(11).font(theme::FONT_SEMIBOLD))
+            .style(theme::muted_pill_style)
+            .padding([4, 10])
+    };
+
+    let action_area: Element<'_, Message> = if form.passkey_enrolled {
+        row![
+            text("Unlock this vault anytime with Windows Hello Fingerprint, Face, or PIN.")
+                .size(12)
+                .style(theme::muted_text_style)
+                .width(Length::Fill),
+            button(
+                text("Disable Windows Hello")
+                    .size(12)
+                    .font(theme::FONT_SEMIBOLD),
+            )
+            .style(theme::danger_button)
+            .on_press(Message::DisablePasskey)
+            .padding([8, 14]),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center)
+        .into()
+    } else {
+        column![
+            field_label("CONFIRM MASTER PASSWORD TO ENROLL"),
+            row![
+                text_input("Enter current master password...", &form.passkey_password,)
+                    .style(theme::styled_input)
+                    .secure(true)
+                    .on_input(Message::PasskeyPasswordChanged)
+                    .on_submit(Message::EnablePasskey)
+                    .padding(10)
+                    .width(Length::Fill),
+                button(
+                    text("Enable Windows Hello / Passkey")
+                        .size(12)
+                        .font(theme::FONT_SEMIBOLD),
+                )
+                .style(theme::primary_button)
+                .on_press(Message::EnablePasskey)
+                .padding([10, 16]),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(6)
+        .into()
+    };
+
+    let col = column![
+        row![
+            column![
+                text("Windows Hello / Passkey Unlock")
+                    .size(18)
+                    .font(theme::FONT_BOLD),
+                text("Use your PC's Fingerprint, Face recognition, or PIN to unlock MyPass locally (protected by Windows DPAPI).")
+                    .size(12)
+                    .style(theme::muted_text_style),
+            ]
+            .spacing(3)
+            .width(Length::Fill),
+            status_pill,
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center),
+        horizontal_rule(1).style(theme::subtle_rule),
+        action_area,
+    ]
+    .spacing(12)
+    .max_width(640);
+
+    container(col)
+        .style(theme::card_style)
+        .padding(24)
+        .width(Length::Fill)
+        .into()
+}
+
+fn view_extension_guide_popup(unlocked: &UnlockedState) -> Element<'_, Message> {
+    let ext_path = browser_bridge::check_status().extension_dir.map_or_else(
+        || "extensions\\mypass-browser".to_owned(),
+        |p| p.display().to_string(),
+    );
+
+    let col = column![
+        row![
+            column![
+                text("Set Up Chrome / Edge Autofill Extension")
+                    .size(17)
+                    .font(theme::FONT_BOLD),
+                text("Follow these 3 quick steps (one-time) to autofill passwords automatically on websites.")
+                    .size(12)
+                    .style(theme::muted_text_style),
+            ]
+            .spacing(3)
+            .width(Length::Fill),
+            button(text("Maybe Later").size(11).font(theme::FONT_SEMIBOLD))
+                .style(theme::secondary_button)
+                .on_press(Message::CloseExtensionGuide)
+                .padding([6, 12]),
+            button(text("Don't Show Again").size(11).font(theme::FONT_SEMIBOLD))
+                .style(theme::ghost_button)
+                .on_press(Message::DismissExtensionGuideForever)
+                .padding([6, 10]),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+        horizontal_rule(1).style(theme::subtle_rule),
+        column![
+            text("1. Open chrome://extensions (or edge://extensions) and turn ON Developer mode (top-right).")
+                .size(12),
+            text("2. Click Load unpacked (top-left) and select the bundled MyPass extension folder:")
+                .size(12),
+            row![
+                text(ext_path.clone())
+                    .size(11)
+                    .font(theme::FONT_MONO)
+                    .style(theme::muted_text_style)
+                    .width(Length::Fill),
+                button(text("Copy Path").size(11).font(theme::FONT_SEMIBOLD))
+                    .style(theme::secondary_button)
+                    .on_press(Message::CopyText {
+                        label: "Extension path",
+                        value: ext_path,
+                        is_secret: false,
+                        entry_id: None,
+                    })
+                    .padding([6, 10]),
+                button(text("Open Folder").size(11).font(theme::FONT_SEMIBOLD))
+                    .style(theme::secondary_button)
+                    .on_press(Message::OpenExtensionFolder)
+                    .padding([6, 10]),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text("3. Copy the 32-letter Extension ID shown on the MyPass card, paste it below, and click Connect:")
+                .size(12),
+            row![
+                text_input(
+                    "Paste 32-letter Chrome/Edge Extension ID...",
+                    &unlocked.guide_extension_id,
+                )
+                .style(theme::styled_input)
+                .on_input(Message::GuideExtensionIdChanged)
+                .on_submit(Message::ConnectFromExtensionGuide)
+                .padding(9)
+                .width(Length::Fill),
+                button(text("Connect Browser").size(12).font(theme::FONT_SEMIBOLD))
+                    .style(theme::primary_button)
+                    .on_press(Message::ConnectFromExtensionGuide)
+                    .padding([9, 16]),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(8),
+    ]
+    .spacing(12);
+
+    container(col)
+        .style(theme::accent_banner_style)
+        .padding(18)
         .width(Length::Fill)
         .into()
 }
@@ -3960,20 +4311,25 @@ fn view_master_password_card(form: &ChangePasswordForm) -> Element<'_, Message> 
         .into()
 }
 
-fn view_browser_integration_card(form: &ChangePasswordForm) -> Element<'_, Message> {
-    let connected = form.bridge_status.configured;
-    let status_pill = if connected {
+fn view_bridge_status_pill(connected: bool) -> Element<'static, Message> {
+    if connected {
         container(text("Connected").size(11).font(theme::FONT_SEMIBOLD))
             .style(theme::colored_pill_style(
                 iced::Color::from_rgb(0.13, 0.77, 0.37),
                 iced::Color::from_rgba(0.13, 0.77, 0.37, 0.14),
             ))
             .padding([3, 10])
+            .into()
     } else {
         container(text("Not Connected").size(11).font(theme::FONT_SEMIBOLD))
             .style(theme::warning_pill_style)
             .padding([3, 10])
-    };
+            .into()
+    }
+}
+
+fn view_browser_integration_card(form: &ChangePasswordForm) -> Element<'_, Message> {
+    let status_pill = view_bridge_status_pill(form.bridge_status.configured);
 
     let ext_path_str = form.bridge_status.extension_dir.as_ref().map_or_else(
         || "extensions/mypass-browser".to_owned(),
@@ -3998,6 +4354,10 @@ fn view_browser_integration_card(form: &ChangePasswordForm) -> Element<'_, Messa
             ]
             .spacing(3)
             .width(Length::Fill),
+            button(text("Setup Guide").size(11).font(theme::FONT_SEMIBOLD))
+                .style(theme::secondary_button)
+                .on_press(Message::OpenExtensionGuide)
+                .padding([5, 10]),
             status_pill,
         ]
         .spacing(12)

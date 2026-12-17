@@ -54,6 +54,9 @@ pub struct AppConfig {
     /// Active UI accent color.
     #[serde(default)]
     pub accent: AccentColor,
+    /// Whether the user permanently dismissed the first-run Browser Extension setup guide popup.
+    #[serde(default)]
+    pub dismiss_extension_guide: bool,
 }
 
 const fn default_true() -> bool {
@@ -69,6 +72,7 @@ impl Default for AppConfig {
             dark_mode: false,
             show_welcome_banner: true,
             accent: AccentColor::Coral,
+            dismiss_extension_guide: false,
         }
     }
 }
