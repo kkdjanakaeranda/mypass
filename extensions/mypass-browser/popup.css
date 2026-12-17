@@ -147,6 +147,22 @@ body {
   background: var(--mp-accent-hover);
 }
 
+.secondary-btn {
+  width: 100%;
+  border: 1px solid var(--mp-accent-border);
+  border-radius: 9px;
+  background: var(--mp-accent-soft);
+  color: var(--mp-accent);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 9px 12px;
+  cursor: pointer;
+}
+
+.secondary-btn:hover {
+  border-color: var(--mp-accent);
+}
+
 .ghost-btn {
   border: 1px solid var(--mp-accent-border);
   border-radius: 8px;

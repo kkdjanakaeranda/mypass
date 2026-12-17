@@ -39,13 +39,17 @@ async function getActiveTab() {
   return tabs[0] || null;
 }
 
-function renderLocked() {
+function renderLocked(passkeyAvailable) {
   lockBtn.classList.add("hidden");
+  const passkeyBtnHtml = passkeyAvailable
+    ? `<button id="passkey-unlock-btn" class="secondary-btn" type="button" style="margin-top:8px;">Unlock with Windows Hello / Passkey</button>`
+    : "";
   contentEl.innerHTML = `
     <form id="unlock-form" class="card">
       <div class="label">MASTER PASSWORD</div>
       <input id="master-pw" class="input" type="password" placeholder="Enter master password..." autofocus />
       <button class="primary-btn" type="submit">Unlock Vault</button>
+      ${passkeyBtnHtml}
     </form>
   `;
   const form = document.getElementById("unlock-form");
@@ -60,6 +64,22 @@ function renderLocked() {
       setStatus(res.message || "Could not unlock vault.");
     }
   });
+  const pkBtn = document.getElementById("passkey-unlock-btn");
+  if (pkBtn) {
+    pkBtn.addEventListener("click", async () => {
+      setStatus("");
+      pkBtn.disabled = true;
+      pkBtn.textContent = "Verifying Windows Hello...";
+      const res = await sendHost({ action: "unlock_passkey" });
+      if (res.ok && res.unlocked) {
+        await refresh();
+      } else {
+        setStatus(res.message || "Windows Hello verification failed.");
+        pkBtn.disabled = false;
+        pkBtn.textContent = "Unlock with Windows Hello / Passkey";
+      }
+    });
+  }
 }
 
 function renderUnlocked(tab, domain, entries) {
@@ -134,18 +154,18 @@ async function refresh() {
   }
   if (!st.ok) {
     setStatus(st.message);
-    renderLocked();
+    renderLocked(Boolean(st.passkey_available));
     return;
   }
   if (!st.unlocked) {
-    renderLocked();
+    renderLocked(Boolean(st.passkey_available));
     return;
   }
 
   const q = await sendHost({ action: "query", domain });
   if (!q.ok) {
     setStatus(q.message);
-    renderLocked();
+    renderLocked(Boolean(q.passkey_available ?? st.passkey_available));
     return;
   }
   renderUnlocked(tab, domain, q.entries || []);

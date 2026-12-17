@@ -20,6 +20,8 @@ pub enum HostRequest {
         /// Master password (scrubbed after use).
         master_password: String,
     },
+    /// Unlock the vault via Windows Hello / Passkey (DPAPI-protected token).
+    UnlockPasskey,
     /// Lock the vault and zeroize keys from RAM immediately.
     Lock,
     /// Find entries matching a browser tab's domain (metadata only, no passwords).
@@ -54,6 +56,7 @@ impl fmt::Debug for HostRequest {
             Self::Unlock { .. } => {
                 f.write_str("HostRequest::Unlock { master_password: [REDACTED] }")
             }
+            Self::UnlockPasskey => f.write_str("HostRequest::UnlockPasskey"),
             Self::Lock => f.write_str("HostRequest::Lock"),
             Self::Query { domain } => f
                 .debug_struct("HostRequest::Query")
@@ -144,6 +147,9 @@ pub struct HostResponse {
     /// Current `MyPass` desktop UI theme (accent color & dark/light mode).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<UiTheme>,
+    /// Whether Windows Hello / Passkey unlock is enrolled for the active vault.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub passkey_available: Option<bool>,
 }
 
 impl HostResponse {
@@ -159,6 +165,7 @@ impl HostResponse {
             secret: None,
             message: Some(msg.into()),
             theme: None,
+            passkey_available: None,
         }
     }
 }
@@ -230,6 +237,7 @@ mod tests {
             secret: None,
             message: None,
             theme: None,
+            passkey_available: None,
         };
         write_frame(&mut buf, &resp)?;
 

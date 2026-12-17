@@ -5,6 +5,7 @@
 
 mod domain;
 mod handler;
+mod passkey;
 mod protocol;
 
 use std::fs;
@@ -16,7 +17,7 @@ use mypass_core::AtomicFileStorage;
 use serde::Deserialize;
 
 use crate::handler::HostService;
-use crate::protocol::{read_frame, write_frame, HostResponse, UiTheme};
+use crate::protocol::{read_frame, write_frame, HostRequest, HostResponse, UiTheme};
 
 #[derive(Deserialize)]
 struct PartialAppConfig {
@@ -38,8 +39,17 @@ fn main() {
     loop {
         match read_frame(&mut reader) {
             Ok(Some(request)) => {
-                let mut response = service.handle(request);
+                let mut response = match request {
+                    HostRequest::UnlockPasskey => match passkey::unlock(&vault_path) {
+                        Ok(master_password) => {
+                            service.handle(HostRequest::Unlock { master_password })
+                        }
+                        Err(err) => HostResponse::error(false, err),
+                    },
+                    other => service.handle(other),
+                };
                 response.theme = Some(load_ui_theme());
+                response.passkey_available = Some(passkey::is_enrolled(&vault_path));
                 service.restore_storage(AtomicFileStorage::new(&vault_path));
                 if write_frame(&mut writer, &response).is_err() {
                     break;
@@ -49,6 +59,7 @@ fn main() {
             Err(err) => {
                 let mut resp = HostResponse::error(false, format!("Protocol error: {err}"));
                 resp.theme = Some(load_ui_theme());
+                resp.passkey_available = Some(passkey::is_enrolled(&vault_path));
                 let _ = write_frame(&mut writer, &resp);
                 break;
             }

@@ -46,6 +46,9 @@ impl<S: VaultStorage> HostService<S> {
                 master_password.zeroize();
                 res
             }
+            HostRequest::UnlockPasskey => {
+                HostResponse::error(false, "Passkey unlock must be handled by the host binary.")
+            }
             HostRequest::Lock => {
                 self.lock_now();
                 HostResponse {
@@ -57,6 +60,7 @@ impl<S: VaultStorage> HostService<S> {
                     secret: None,
                     message: Some("Vault locked.".to_owned()),
                     theme: None,
+                    passkey_available: None,
                 }
             }
             HostRequest::Query { domain } => self.handle_query(&domain),
@@ -103,6 +107,7 @@ impl<S: VaultStorage> HostService<S> {
                 secret: None,
                 message: None,
                 theme: None,
+                passkey_available: None,
             },
             None => HostResponse {
                 ok: true,
@@ -113,6 +118,7 @@ impl<S: VaultStorage> HostService<S> {
                 secret: None,
                 message: None,
                 theme: None,
+                passkey_available: None,
             },
         }
     }
@@ -156,6 +162,7 @@ impl<S: VaultStorage> HostService<S> {
                     secret: None,
                     message: Some("Vault unlocked.".to_owned()),
                     theme: None,
+                    passkey_available: None,
                 }
             }
             Err(err) => {
@@ -201,6 +208,7 @@ impl<S: VaultStorage> HostService<S> {
             secret: None,
             message: None,
             theme: None,
+            passkey_available: None,
         }
     }
 
@@ -251,6 +259,7 @@ impl<S: VaultStorage> HostService<S> {
             }),
             message: None,
             theme: None,
+            passkey_available: None,
         }
     }
 
@@ -322,6 +331,7 @@ impl<S: VaultStorage> HostService<S> {
                 secret: None,
                 message: Some("Saved to MyPass vault.".to_owned()),
                 theme: None,
+                passkey_available: None,
             },
             Err(err) => HostResponse::error(true, err.to_string()),
         }

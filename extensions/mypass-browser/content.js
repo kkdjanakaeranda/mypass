@@ -338,14 +338,14 @@
     activePopup = popup;
 
     if (!resp.unlocked) {
-      renderUnlockForm(body, target, resp.message);
+      renderUnlockForm(body, target, resp.message, Boolean(resp.passkey_available));
       return;
     }
 
     renderEntries(body, target, domain, entries);
   }
 
-  function renderUnlockForm(container, target, initialMsg) {
+  function renderUnlockForm(container, target, initialMsg, passkeyAvailable) {
     container.innerHTML = "";
     const form = document.createElement("form");
     form.className = "mypass-unlock-form";
@@ -382,6 +382,28 @@
     });
 
     form.append(pwInput, errBox, submitBtn);
+
+    if (passkeyAvailable) {
+      const pkBtn = document.createElement("button");
+      pkBtn.type = "button";
+      pkBtn.className = "mypass-secondary-btn";
+      pkBtn.textContent = "Unlock with Windows Hello / Passkey";
+      pkBtn.addEventListener("click", async () => {
+        errBox.textContent = "";
+        pkBtn.disabled = true;
+        pkBtn.textContent = "Verifying Windows Hello...";
+        const res = await sendMessage({ action: "unlock_passkey" });
+        if (res.ok && res.unlocked) {
+          showInlinePopup(target);
+        } else {
+          errBox.textContent = res.message || "Windows Hello verification failed.";
+          pkBtn.disabled = false;
+          pkBtn.textContent = "Unlock with Windows Hello / Passkey";
+        }
+      });
+      form.append(pkBtn);
+    }
+
     container.appendChild(form);
   }
 
