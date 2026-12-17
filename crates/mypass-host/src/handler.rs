@@ -98,7 +98,7 @@ impl<S: VaultStorage> HostService<S> {
                 ok: true,
                 unlocked: true,
                 vault_name: Some(self.vault_name.clone()),
-                entry_count: Some(session.vault().len()),
+                entry_count: Some(session.vault().active_len()),
                 entries: None,
                 secret: None,
                 message: None,
@@ -174,8 +174,7 @@ impl<S: VaultStorage> HostService<S> {
 
         let mut matches: Vec<EntrySummary> = session
             .vault()
-            .entries()
-            .iter()
+            .active_entries()
             .filter(|entry| entry.category() != Category::Notes)
             .filter(|entry| entry_matches_domain(entry, domain))
             .map(|entry| EntrySummary {
@@ -213,8 +212,7 @@ impl<S: VaultStorage> HostService<S> {
 
         let Some((entry_id, username, password, totp_code)) = session
             .vault()
-            .entries()
-            .iter()
+            .active_entries()
             .find(|e| e.id().to_string() == id)
             .map(|entry| {
                 let domain_ok = domain.trim().is_empty() || entry_matches_domain(entry, domain);
@@ -275,8 +273,8 @@ impl<S: VaultStorage> HostService<S> {
         };
         let clean_url = (!url.trim().is_empty()).then(|| url.trim().to_owned());
 
-        // If an entry with the same domain & username already exists, update its password.
-        let existing_id = session.vault().entries().iter().find_map(|e| {
+        // If an active entry with the same domain & username already exists, update its password.
+        let existing_id = session.vault().active_entries().find_map(|e| {
             let same_user = e.username().eq_ignore_ascii_case(username.trim());
             let same_site = clean_url
                 .as_deref()
@@ -319,7 +317,7 @@ impl<S: VaultStorage> HostService<S> {
                 ok: true,
                 unlocked: true,
                 vault_name: Some(self.vault_name.clone()),
-                entry_count: Some(session.vault().len()),
+                entry_count: Some(session.vault().active_len()),
                 entries: None,
                 secret: None,
                 message: Some("Saved to MyPass vault.".to_owned()),

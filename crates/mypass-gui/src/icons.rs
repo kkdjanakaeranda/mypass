@@ -26,6 +26,8 @@ pub enum Icon {
     Personal,
     /// Document icon for Secure Notes.
     Notes,
+    /// Trash can icon for 30-day Recycle Bin.
+    Trash,
     /// Key icon for Password Generator.
     Key,
     /// Shield-check icon for Security Audit.
@@ -81,6 +83,14 @@ const SVG_NOTES: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 
   <line x1="8" y1="17" x2="13" y2="17"/>
 </svg>"#;
 
+const SVG_TRASH: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <polyline points="3 6 5 6 21 6"/>
+  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+  <path d="M10 11v6"/>
+  <path d="M14 11v6"/>
+  <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+</svg>"#;
+
 const SVG_KEY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
   <circle cx="7.5" cy="15.5" r="4.5"/>
   <path d="M21 2l-9.6 9.6"/>
@@ -127,6 +137,7 @@ pub fn view<'a, Message: 'a>(icon: Icon, size: u16, color: Color) -> Element<'a,
         Icon::Work => SVG_WORK,
         Icon::Personal => SVG_PERSONAL,
         Icon::Notes => SVG_NOTES,
+        Icon::Trash => SVG_TRASH,
         Icon::Key => SVG_KEY,
         Icon::Audit => SVG_AUDIT,
         Icon::Settings => SVG_SETTINGS,

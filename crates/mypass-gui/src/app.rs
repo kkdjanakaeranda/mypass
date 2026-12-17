@@ -15,7 +15,7 @@ use iced::{window, Alignment, Element, Length, Subscription, Task, Theme};
 use mypass_core::{
     audit_vault, current_totp, estimate_strength, export_google_csv, generate_password,
     AtomicFileStorage, Category, EntryId, EntryUpdate, KdfParams, PasswordGeneratorConfig,
-    SecretString, VaultEntry, VaultSession, VaultStorage,
+    SecretString, VaultEntry, VaultSession, VaultStorage, TRASH_RETENTION_DAYS,
 };
 use rfd::FileDialog;
 use zeroize::Zeroize;
@@ -75,6 +75,8 @@ pub enum SidebarFilter {
     Favorites,
     /// Show only entries belonging to a specific [`Category`].
     Category(Category),
+    /// Show soft-deleted entries in the 30-day Recycle Bin.
+    Trash,
 }
 
 impl SidebarFilter {
@@ -87,6 +89,7 @@ impl SidebarFilter {
             Self::Category(Category::Work) => "Work",
             Self::Category(Category::Personal) => "Personal",
             Self::Category(Category::Notes) => "Notes",
+            Self::Trash => "Recycle Bin",
         }
     }
 }
@@ -117,6 +120,15 @@ impl SortOrder {
     }
 }
 
+/// Active destructive-action confirmation prompt in the unlocked UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum PendingConfirm {
+    #[default]
+    None,
+    DeleteEntry,
+    EmptyTrash,
+}
+
 struct UnlockedState {
     session: VaultSession<AtomicFileStorage>,
     vault_path: PathBuf,
@@ -126,7 +138,7 @@ struct UnlockedState {
     selected_entry: Option<EntryId>,
     show_detail_password: bool,
     panel: MainPanel,
-    confirm_delete: bool,
+    pending_confirm: PendingConfirm,
     bridge_configured: bool,
 }
 
@@ -156,7 +168,7 @@ impl EntryForm {
     fn for_filter(filter: SidebarFilter) -> Self {
         let category = match filter {
             SidebarFilter::Category(cat) => cat,
-            SidebarFilter::All | SidebarFilter::Favorites => Category::Login,
+            SidebarFilter::All | SidebarFilter::Favorites | SidebarFilter::Trash => Category::Login,
         };
         Self {
             category,
@@ -263,6 +275,11 @@ pub enum Message {
     RequestDeleteEntry,
     ConfirmDeleteEntry,
     CancelDeleteEntry,
+    RestoreEntry(EntryId),
+    PermanentDeleteEntry(EntryId),
+    RequestEmptyTrash,
+    CancelEmptyTrash,
+    ConfirmEmptyTrash,
     CopyText {
         label: &'static str,
         value: String,
@@ -453,7 +470,7 @@ impl MyPassApp {
             }
             ShortcutAction::NewEntry => {
                 unlocked.panel = MainPanel::EditForm(EntryForm::for_filter(unlocked.filter));
-                unlocked.confirm_delete = false;
+                unlocked.pending_confirm = PendingConfirm::None;
                 Task::none()
             }
             ShortcutAction::LockVault => {
@@ -461,8 +478,8 @@ impl MyPassApp {
                 text_input::focus(master_input_id())
             }
             ShortcutAction::Escape => {
-                if unlocked.confirm_delete {
-                    unlocked.confirm_delete = false;
+                if unlocked.pending_confirm != PendingConfirm::None {
+                    unlocked.pending_confirm = PendingConfirm::None;
                 } else if !matches!(unlocked.panel, MainPanel::VaultGrid) {
                     unlocked.panel = MainPanel::VaultGrid;
                 } else if unlocked.selected_entry.is_some() {
@@ -526,7 +543,7 @@ impl MyPassApp {
                             selected_entry: None,
                             show_detail_password: false,
                             panel: MainPanel::VaultGrid,
-                            confirm_delete: false,
+                            pending_confirm: PendingConfirm::None,
                             bridge_configured: browser_bridge::check_status().configured,
                         }));
                         self.status_message = None;
@@ -552,11 +569,11 @@ impl MyPassApp {
             Message::SearchChanged(q) => {
                 unlocked.search_query = q;
                 unlocked.panel = MainPanel::VaultGrid;
-                unlocked.confirm_delete = false;
+                unlocked.pending_confirm = PendingConfirm::None;
             }
             Message::ClearSearch => {
                 unlocked.search_query.clear();
-                unlocked.confirm_delete = false;
+                unlocked.pending_confirm = PendingConfirm::None;
             }
             Message::ToggleSortOrder => {
                 unlocked.sort_order = unlocked.sort_order.toggle();
@@ -569,7 +586,7 @@ impl MyPassApp {
                             unlocked.show_detail_password = false;
                         }
                     }
-                    unlocked.confirm_delete = false;
+                    unlocked.pending_confirm = PendingConfirm::None;
                     self.set_info("Vault refreshed from disk.");
                 }
                 Err(mypass_core::VaultError::AuthenticationFailed) => {
@@ -582,18 +599,22 @@ impl MyPassApp {
             Message::FilterSelected(filter) => {
                 unlocked.filter = filter;
                 unlocked.panel = MainPanel::VaultGrid;
-                unlocked.confirm_delete = false;
+                unlocked.pending_confirm = PendingConfirm::None;
+                if filter == SidebarFilter::Trash {
+                    unlocked.selected_entry = None;
+                    unlocked.show_detail_password = false;
+                }
             }
             Message::SelectEntry(id) => {
                 unlocked.selected_entry = Some(id);
                 unlocked.show_detail_password = false;
                 unlocked.panel = MainPanel::VaultGrid;
-                unlocked.confirm_delete = false;
+                unlocked.pending_confirm = PendingConfirm::None;
             }
             Message::CloseDetail => {
                 unlocked.selected_entry = None;
                 unlocked.show_detail_password = false;
-                unlocked.confirm_delete = false;
+                unlocked.pending_confirm = PendingConfirm::None;
             }
             Message::ToggleDetailPassword => {
                 unlocked.show_detail_password = !unlocked.show_detail_password;
@@ -615,13 +636,13 @@ impl MyPassApp {
             },
             Message::StartNewEntry => {
                 unlocked.panel = MainPanel::EditForm(EntryForm::for_filter(unlocked.filter));
-                unlocked.confirm_delete = false;
+                unlocked.pending_confirm = PendingConfirm::None;
             }
             Message::StartNewNote => {
                 unlocked.panel = MainPanel::EditForm(EntryForm::for_filter(
                     SidebarFilter::Category(Category::Notes),
                 ));
-                unlocked.confirm_delete = false;
+                unlocked.pending_confirm = PendingConfirm::None;
             }
             Message::StartEditEntry(id) => {
                 if let Some(entry) = unlocked.session.vault().get_entry(id) {
@@ -641,7 +662,7 @@ impl MyPassApp {
                         category: entry.category(),
                         show_password: false,
                     });
-                    unlocked.confirm_delete = false;
+                    unlocked.pending_confirm = PendingConfirm::None;
                 }
             }
             Message::FormTitleChanged(v) => {
@@ -704,22 +725,50 @@ impl MyPassApp {
             }
             Message::SaveEntryForm => self.save_entry_form(),
             Message::CancelForm => unlocked.panel = MainPanel::VaultGrid,
-            Message::RequestDeleteEntry => unlocked.confirm_delete = true,
-            Message::CancelDeleteEntry => unlocked.confirm_delete = false,
+            Message::RequestDeleteEntry => unlocked.pending_confirm = PendingConfirm::DeleteEntry,
+            Message::CancelDeleteEntry | Message::CancelEmptyTrash => {
+                unlocked.pending_confirm = PendingConfirm::None;
+            }
             Message::ConfirmDeleteEntry => {
                 if let Some(id) = unlocked.selected_entry {
-                    match unlocked.session.remove_entry(id) {
-                        Ok(_) => {
+                    match unlocked.session.move_to_trash(id) {
+                        Ok(()) => {
                             unlocked.selected_entry = None;
                             unlocked.show_detail_password = false;
-                            unlocked.confirm_delete = false;
+                            unlocked.pending_confirm = PendingConfirm::None;
                             unlocked.panel = MainPanel::VaultGrid;
-                            self.set_info("Entry deleted.");
+                            self.set_info(format!(
+                                "Moved to Recycle Bin (auto-deletes in {TRASH_RETENTION_DAYS} days)."
+                            ));
                         }
                         Err(err) => self.set_error(err.to_string()),
                     }
                 }
             }
+            Message::RestoreEntry(id) => match unlocked.session.restore_from_trash(id) {
+                Ok(()) => {
+                    unlocked.pending_confirm = PendingConfirm::None;
+                    self.set_info("Entry restored to vault.");
+                }
+                Err(err) => self.set_error(err.to_string()),
+            },
+            Message::PermanentDeleteEntry(id) => match unlocked.session.remove_entry(id) {
+                Ok(_) => {
+                    unlocked.pending_confirm = PendingConfirm::None;
+                    self.set_info("Entry permanently deleted.");
+                }
+                Err(err) => self.set_error(err.to_string()),
+            },
+            Message::RequestEmptyTrash => unlocked.pending_confirm = PendingConfirm::EmptyTrash,
+            Message::ConfirmEmptyTrash => match unlocked.session.empty_trash() {
+                Ok(count) => {
+                    unlocked.pending_confirm = PendingConfirm::None;
+                    self.set_info(format!(
+                        "Permanently erased {count} item(s) from Recycle Bin."
+                    ));
+                }
+                Err(err) => self.set_error(err.to_string()),
+            },
             Message::OpenGenerator => {
                 let cfg = PasswordGeneratorConfig::default();
                 let generated = generate_password(&cfg).ok();
@@ -1561,7 +1610,9 @@ impl MyPassApp {
 
         let mut left_col = column![].spacing(18).width(Length::Fill);
 
-        if show_home_overview {
+        if unlocked.filter == SidebarFilter::Trash {
+            left_col = left_col.push(view_trash_panel(unlocked));
+        } else if show_home_overview {
             if self.config.show_welcome_banner {
                 left_col = left_col.push(view_welcome_banner(unlocked));
             }
@@ -1589,7 +1640,7 @@ impl MyPassApp {
                 view_detail_drawer(
                     entry,
                     unlocked.show_detail_password,
-                    unlocked.confirm_delete,
+                    unlocked.pending_confirm == PendingConfirm::DeleteEntry,
                     copied_label,
                 ),
             ]
@@ -1792,6 +1843,13 @@ fn view_icon_rail<'a>(
             palette,
             Message::FilterSelected(SidebarFilter::Category(Category::Personal)),
         ),
+        rail_item(
+            Icon::Trash,
+            "Trash",
+            on_grid && unlocked.filter == SidebarFilter::Trash,
+            palette,
+            Message::FilterSelected(SidebarFilter::Trash),
+        ),
         Space::with_height(Length::Fill),
         horizontal_rule(1).style(theme::subtle_rule),
         Space::with_height(6),
@@ -1950,6 +2008,13 @@ fn filtered_entries(unlocked: &UnlockedState) -> Vec<&VaultEntry> {
             .filter(|e| e.is_favorite())
             .collect(),
         SidebarFilter::Category(cat) => unlocked.session.search(&unlocked.search_query, Some(cat)),
+        SidebarFilter::Trash => unlocked
+            .session
+            .vault()
+            .trashed_entries()
+            .into_iter()
+            .filter(|e| e.matches_query(&unlocked.search_query))
+            .collect(),
     };
 
     match unlocked.sort_order {
@@ -1975,7 +2040,8 @@ fn view_dashboard_home(
     columns_count: usize,
     dark_mode: bool,
 ) -> Element<'_, Message> {
-    let entries = unlocked.session.vault().entries();
+    let active_entries: Vec<&VaultEntry> = unlocked.session.vault().active_entries().collect();
+    let entries = active_entries.as_slice();
     let report = audit_vault(unlocked.session.vault());
 
     let mut home_col = column![
@@ -1994,8 +2060,10 @@ fn view_dashboard_home(
 
     home_col = home_col.push(view_dashboard_categories(entries));
 
-    let favorites: Vec<&VaultEntry> = entries
-        .iter()
+    let favorites: Vec<&VaultEntry> = unlocked
+        .session
+        .vault()
+        .active_entries()
         .filter(|e| e.is_favorite())
         .take(columns_count * 2)
         .collect();
@@ -2012,7 +2080,7 @@ fn view_dashboard_home(
         ));
     }
 
-    let mut recent: Vec<&VaultEntry> = entries.iter().collect();
+    let mut recent: Vec<&VaultEntry> = unlocked.session.vault().active_entries().collect();
     recent.sort_by_key(|e| std::cmp::Reverse(e.updated_at()));
     recent.truncate(columns_count * 2);
 
@@ -2040,10 +2108,10 @@ fn view_dashboard_home(
 }
 
 fn view_dashboard_kpi_row(
-    entries: &[VaultEntry],
+    entries: &[&VaultEntry],
     health_score: u8,
     dark_mode: bool,
-) -> Element<'_, Message> {
+) -> Element<'static, Message> {
     let notes_count = entries
         .iter()
         .filter(|e| e.category() == Category::Notes)
@@ -2221,7 +2289,7 @@ fn view_dashboard_security_alert(
     .into()
 }
 
-fn view_dashboard_categories(entries: &[VaultEntry]) -> Element<'_, Message> {
+fn view_dashboard_categories(entries: &[&VaultEntry]) -> Element<'static, Message> {
     let mut cats_row = row![].spacing(10).width(Length::Fill);
     for &cat in Category::all() {
         let count = entries.iter().filter(|e| e.category() == cat).count();
@@ -2305,6 +2373,146 @@ fn view_dashboard_entry_section<'a>(
         .padding(20)
         .width(Length::Fill)
         .into()
+}
+
+fn view_trash_panel(unlocked: &UnlockedState) -> Element<'_, Message> {
+    let trashed: Vec<&VaultEntry> = unlocked
+        .session
+        .vault()
+        .trashed_entries()
+        .into_iter()
+        .filter(|e| e.matches_query(&unlocked.search_query))
+        .collect();
+    let total_trashed = unlocked.session.vault().trashed_len();
+
+    let empty_action: Element<'_, Message> = if total_trashed == 0 {
+        Space::with_width(0).into()
+    } else if unlocked.pending_confirm == PendingConfirm::EmptyTrash {
+        row![
+            button(text("Cancel").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::secondary_button)
+                .on_press(Message::CancelEmptyTrash)
+                .padding([7, 12]),
+            button(
+                text("Confirm Empty Trash")
+                    .size(12)
+                    .font(theme::FONT_SEMIBOLD)
+            )
+            .style(theme::danger_button)
+            .on_press(Message::ConfirmEmptyTrash)
+            .padding([7, 13]),
+        ]
+        .spacing(8)
+        .into()
+    } else {
+        button(text("Empty Trash").size(12).font(theme::FONT_SEMIBOLD))
+            .style(theme::danger_button)
+            .on_press(Message::RequestEmptyTrash)
+            .padding([7, 13])
+            .into()
+    };
+
+    let header = row![
+        row![
+            text("Recycle Bin").size(17).font(theme::FONT_BOLD),
+            container(
+                text(total_trashed.to_string())
+                    .size(11)
+                    .font(theme::FONT_SEMIBOLD),
+            )
+            .style(theme::muted_pill_style)
+            .padding([3, 9]),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+        Space::with_width(Length::Fill),
+        empty_action,
+    ]
+    .align_y(Alignment::Center);
+
+    let info_note = text(format!(
+        "Deleted items stay in the Recycle Bin for {TRASH_RETENTION_DAYS} days before being permanently erased."
+    ))
+    .size(12)
+    .style(theme::muted_text_style);
+
+    let mut panel_col = column![header, info_note, Space::with_height(4)].spacing(10);
+
+    if trashed.is_empty() {
+        let empty = container(
+            column![
+                text("Recycle Bin is empty").size(16).font(theme::FONT_BOLD),
+                text("Deleted credentials and notes will appear here for 30 days so you can restore them anytime.")
+                    .size(13)
+                    .style(theme::muted_text_style),
+            ]
+            .spacing(8)
+            .align_x(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .center_x(Length::Fill)
+        .padding([48, 16]);
+        panel_col = panel_col.push(empty);
+    } else {
+        let now_unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+
+        for entry in trashed {
+            panel_col = panel_col.push(view_trash_item_row(entry, now_unix));
+        }
+    }
+
+    container(panel_col)
+        .style(theme::card_style)
+        .padding(22)
+        .width(Length::Fill)
+        .into()
+}
+
+fn view_trash_item_row(entry: &VaultEntry, now_unix: u64) -> Element<'_, Message> {
+    let days_left = entry.days_remaining_in_trash(now_unix).unwrap_or(0);
+    let days_label = match days_left {
+        0 => "Deletes today".to_owned(),
+        1 => "1 day left".to_owned(),
+        d => format!("{d} days left"),
+    };
+    let deleted_date = entry.deleted_at().map_or_else(String::new, |ts| {
+        format!("Deleted {}", format_unix_date(ts))
+    });
+    let sub = if entry.username().is_empty() {
+        deleted_date
+    } else {
+        format!("{}  •  {deleted_date}", entry.username())
+    };
+
+    container(
+        row![
+            column![
+                text(entry.title()).size(14).font(theme::FONT_BOLD),
+                text(sub).size(11).style(theme::muted_text_style),
+            ]
+            .spacing(3)
+            .width(Length::Fill),
+            container(text(days_label).size(11).font(theme::FONT_SEMIBOLD))
+                .style(theme::muted_pill_style)
+                .padding([4, 9]),
+            button(text("Restore").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::primary_button)
+                .on_press(Message::RestoreEntry(entry.id()))
+                .padding([7, 13]),
+            button(text("Delete Forever").size(12).font(theme::FONT_SEMIBOLD))
+                .style(theme::danger_button)
+                .on_press(Message::PermanentDeleteEntry(entry.id()))
+                .padding([7, 12]),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+    )
+    .style(theme::field_row_style)
+    .padding([12, 16])
+    .width(Length::Fill)
+    .into()
 }
 
 fn view_card_grid_panel(unlocked: &UnlockedState, columns_count: usize) -> Element<'_, Message> {

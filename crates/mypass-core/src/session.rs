@@ -12,7 +12,7 @@ use crate::crypto::{
 };
 use crate::csv_io::{is_duplicate_entry, parse_google_csv, CsvImportSummary};
 use crate::error::{VaultError, VaultResult};
-use crate::model::{Category, EntryId, SecretString, Vault, VaultEntry};
+use crate::model::{current_unix_timestamp, Category, EntryId, SecretString, Vault, VaultEntry};
 use crate::storage::VaultStorage;
 
 /// Parameter object for updating an existing [`VaultEntry`].
@@ -97,13 +97,17 @@ impl<S: VaultStorage> VaultSession<S> {
         let last_known_modified = storage.modified_time();
         let (vault, header, key) = open_vault(&raw, master_password)?;
 
-        Ok(Self {
+        let mut session = Self {
             storage,
             vault,
             header,
             key,
             last_known_modified,
-        })
+        };
+        if session.vault.purge_expired_trash(current_unix_timestamp()) > 0 {
+            let _ = session.persist();
+        }
+        Ok(session)
     }
 
     /// Locks the vault by consuming `self`, zeroizing all decrypted data and keys.
@@ -161,7 +165,7 @@ impl<S: VaultStorage> VaultSession<S> {
         self.persist()
     }
 
-    /// Removes an entry by [`EntryId`] and atomically persists the re-encrypted vault.
+    /// Permanently removes an entry by [`EntryId`] and atomically persists the re-encrypted vault.
     ///
     /// # Errors
     /// Returns [`VaultError::EntryNotFound`] or storage errors.
@@ -169,6 +173,44 @@ impl<S: VaultStorage> VaultSession<S> {
         let removed = self.vault.remove_entry(id)?;
         self.persist()?;
         Ok(removed)
+    }
+
+    /// Moves an entry into the 30-day Recycle Bin and atomically persists the vault.
+    ///
+    /// # Errors
+    /// Returns [`VaultError::EntryNotFound`] or storage errors.
+    pub fn move_to_trash(&mut self, id: EntryId) -> VaultResult<()> {
+        let entry = self
+            .vault
+            .get_entry_mut(id)
+            .ok_or(VaultError::EntryNotFound)?;
+        entry.move_to_trash();
+        self.persist()
+    }
+
+    /// Restores a trashed entry back into the active vault and atomically persists the vault.
+    ///
+    /// # Errors
+    /// Returns [`VaultError::EntryNotFound`] or storage errors.
+    pub fn restore_from_trash(&mut self, id: EntryId) -> VaultResult<()> {
+        let entry = self
+            .vault
+            .get_entry_mut(id)
+            .ok_or(VaultError::EntryNotFound)?;
+        entry.restore_from_trash();
+        self.persist()
+    }
+
+    /// Permanently deletes all entries currently in the Recycle Bin and persists the vault.
+    ///
+    /// # Errors
+    /// Returns storage or encryption errors if persistence fails.
+    pub fn empty_trash(&mut self) -> VaultResult<usize> {
+        let count = self.vault.empty_trash();
+        if count > 0 {
+            self.persist()?;
+        }
+        Ok(count)
     }
 
     /// Toggles the favorite status of an entry and atomically persists the vault.
@@ -276,10 +318,14 @@ impl<S: VaultStorage> VaultSession<S> {
     /// tampered with, or I/O/format errors if storage cannot be read.
     pub fn reload(&mut self) -> VaultResult<()> {
         let raw = self.storage.read_bytes()?;
-        let (vault, header) = open_vault_with_key(&raw, &self.key)?;
+        let (mut vault, header) = open_vault_with_key(&raw, &self.key)?;
+        let purged = vault.purge_expired_trash(current_unix_timestamp());
         self.vault = vault;
         self.header = header;
         self.last_known_modified = self.storage.modified_time();
+        if purged > 0 {
+            let _ = self.persist();
+        }
         Ok(())
     }
 
@@ -478,6 +524,35 @@ mod tests {
         let storage = session.lock();
         let reopened = VaultSession::unlock(storage, &master)?;
         assert_eq!(reopened.vault().len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn session_trash_restore_and_empty_persist_correctly() -> VaultResult<()> {
+        let storage = InMemoryStorage::new();
+        let master = SecretString::new("Master!123");
+        let mut session = VaultSession::create_new(storage, &master, KdfParams::FAST_FOR_TESTS)?;
+        let id = session.add_entry(VaultEntry::new(
+            "Temp",
+            "u",
+            SecretString::new("p"),
+            None,
+            None,
+            Category::Login,
+        )?)?;
+
+        session.move_to_trash(id)?;
+        assert_eq!(session.vault().active_len(), 0);
+        assert_eq!(session.vault().trashed_len(), 1);
+
+        session.restore_from_trash(id)?;
+        assert_eq!(session.vault().active_len(), 1);
+        assert_eq!(session.vault().trashed_len(), 0);
+
+        session.move_to_trash(id)?;
+        let emptied = session.empty_trash()?;
+        assert_eq!(emptied, 1);
+        assert!(session.vault().is_empty());
         Ok(())
     }
 }

@@ -21,10 +21,10 @@ pub struct VaultHealthReport {
     pub health_score: u8,
 }
 
-/// Audits all entries in `vault` for weak and reused passwords.
+/// Audits all active (non-trashed) entries in `vault` for weak and reused passwords.
 #[must_use]
 pub fn audit_vault(vault: &Vault) -> VaultHealthReport {
-    let entries = vault.entries();
+    let entries: Vec<_> = vault.active_entries().collect();
     let total_entries = entries.len();
     if total_entries == 0 {
         return VaultHealthReport {

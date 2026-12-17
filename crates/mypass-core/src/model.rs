@@ -118,6 +118,12 @@ impl fmt::Display for Category {
     }
 }
 
+/// Number of days deleted entries remain in the Recycle Bin before permanent purge.
+pub const TRASH_RETENTION_DAYS: u64 = 30;
+
+/// Retention duration in seconds (`30` days).
+pub const TRASH_RETENTION_SECS: u64 = TRASH_RETENTION_DAYS * 24 * 60 * 60;
+
 /// A single credential entry stored inside a [`Vault`].
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct VaultEntry {
@@ -142,6 +148,9 @@ pub struct VaultEntry {
     #[zeroize(skip)]
     #[serde(default)]
     last_used_at: Option<u64>,
+    #[zeroize(skip)]
+    #[serde(default)]
+    deleted_at: Option<u64>,
 }
 
 impl fmt::Debug for VaultEntry {
@@ -162,6 +171,7 @@ impl fmt::Debug for VaultEntry {
             .field("created_at", &self.created_at)
             .field("updated_at", &self.updated_at)
             .field("last_used_at", &self.last_used_at)
+            .field("deleted_at", &self.deleted_at)
             .finish()
     }
 }
@@ -200,6 +210,7 @@ impl VaultEntry {
             created_at: now,
             updated_at: now,
             last_used_at: None,
+            deleted_at: None,
         })
     }
 
@@ -292,6 +303,47 @@ impl VaultEntry {
     /// Does not alter `updated_at`, which tracks credential edits.
     pub fn mark_used(&mut self) {
         self.last_used_at = Some(current_unix_timestamp());
+    }
+
+    /// Returns the Unix timestamp when this entry was moved to the Recycle Bin, if trashed.
+    #[must_use]
+    pub const fn deleted_at(&self) -> Option<u64> {
+        self.deleted_at
+    }
+
+    /// Returns `true` if this entry is currently in the Recycle Bin.
+    #[must_use]
+    pub const fn is_trashed(&self) -> bool {
+        self.deleted_at.is_some()
+    }
+
+    /// Returns the whole days remaining before this trashed entry is permanently purged.
+    #[must_use]
+    pub const fn days_remaining_in_trash(&self, now_unix: u64) -> Option<u64> {
+        let Some(deleted_at) = self.deleted_at else {
+            return None;
+        };
+        let elapsed = now_unix.saturating_sub(deleted_at);
+        let remaining_secs = TRASH_RETENTION_SECS.saturating_sub(elapsed);
+        // Round up partial days so freshly deleted items show "30 days left".
+        Some(remaining_secs.div_ceil(24 * 60 * 60))
+    }
+
+    /// Moves this entry into the 30-day Recycle Bin.
+    pub fn move_to_trash(&mut self) {
+        self.deleted_at = Some(current_unix_timestamp());
+    }
+
+    /// Moves this entry into the Recycle Bin at an explicit timestamp (used in tests).
+    #[cfg(test)]
+    pub(crate) fn move_to_trash_at(&mut self, timestamp: u64) {
+        self.deleted_at = Some(timestamp);
+    }
+
+    /// Restores this entry from the Recycle Bin back into the active vault.
+    pub fn restore_from_trash(&mut self) {
+        self.deleted_at = None;
+        self.updated_at = current_unix_timestamp();
     }
 
     /// Updates mutable fields of the entry and refreshes `updated_at`.
@@ -405,13 +457,62 @@ impl Vault {
         Ok(self.entries.swap_remove(pos))
     }
 
-    /// Filters entries by optional category and search query, sorting favorites first
-    /// and then alphabetically by title.
+    /// Returns all active (non-trashed) entries.
+    pub fn active_entries(&self) -> impl Iterator<Item = &VaultEntry> {
+        self.entries.iter().filter(|e| !e.is_trashed())
+    }
+
+    /// Returns the number of active (non-trashed) entries.
+    #[must_use]
+    pub fn active_len(&self) -> usize {
+        self.active_entries().count()
+    }
+
+    /// Returns all trashed entries sorted most-recently-deleted first.
+    #[must_use]
+    pub fn trashed_entries(&self) -> Vec<&VaultEntry> {
+        let mut trashed: Vec<&VaultEntry> =
+            self.entries.iter().filter(|e| e.is_trashed()).collect();
+        trashed.sort_by_key(|e| std::cmp::Reverse(e.deleted_at().unwrap_or(0)));
+        trashed
+    }
+
+    /// Returns the number of entries currently in the Recycle Bin.
+    #[must_use]
+    pub fn trashed_len(&self) -> usize {
+        self.entries.iter().filter(|e| e.is_trashed()).count()
+    }
+
+    /// Permanently removes all trashed entries older than [`TRASH_RETENTION_SECS`] (30 days).
+    ///
+    /// Returns the number of expired entries permanently erased.
+    pub fn purge_expired_trash(&mut self, now_unix: u64) -> usize {
+        let before = self.entries.len();
+        self.entries.retain(|entry| {
+            entry
+                .deleted_at()
+                .is_none_or(|deleted_at| now_unix.saturating_sub(deleted_at) < TRASH_RETENTION_SECS)
+        });
+        before.saturating_sub(self.entries.len())
+    }
+
+    /// Permanently removes all entries currently in the Recycle Bin.
+    ///
+    /// Returns the number of trashed entries erased.
+    pub fn empty_trash(&mut self) -> usize {
+        let before = self.entries.len();
+        self.entries.retain(|entry| !entry.is_trashed());
+        before.saturating_sub(self.entries.len())
+    }
+
+    /// Filters active (non-trashed) entries by optional category and search query,
+    /// sorting favorites first and then alphabetically by title.
     #[must_use]
     pub fn search(&self, query: &str, category: Option<Category>) -> Vec<&VaultEntry> {
         let mut results: Vec<&VaultEntry> = self
             .entries
             .iter()
+            .filter(|entry| !entry.is_trashed())
             .filter(|entry| category.is_none_or(|cat| entry.category() == cat))
             .filter(|entry| entry.matches_query(query))
             .collect();
@@ -432,7 +533,7 @@ fn normalize_optional(value: Option<String>) -> Option<String> {
     })
 }
 
-fn current_unix_timestamp() -> u64 {
+pub(crate) fn current_unix_timestamp() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -542,6 +643,67 @@ mod tests {
         }
         let legacy: VaultEntry = serde_json::from_value(value)?;
         assert_eq!(legacy.last_used_at(), None);
+        assert_eq!(legacy.deleted_at(), None);
+
+        Ok(())
+    }
+
+    #[test]
+    fn recycle_bin_hides_restores_and_purges_after_30_days() -> VaultResult<()> {
+        let mut vault = Vault::new();
+        let mut recent = VaultEntry::new(
+            "Recent Deleted",
+            "a@example.com",
+            SecretString::new("p1"),
+            None,
+            None,
+            Category::Login,
+        )?;
+        let mut expired = VaultEntry::new(
+            "Expired Deleted",
+            "b@example.com",
+            SecretString::new("p2"),
+            None,
+            None,
+            Category::Login,
+        )?;
+        let active = VaultEntry::new(
+            "Active Entry",
+            "c@example.com",
+            SecretString::new("p3"),
+            None,
+            None,
+            Category::Login,
+        )?;
+
+        let now = 2_000_000_000_u64;
+        recent.move_to_trash_at(now - 5 * 24 * 60 * 60); // 5 days ago -> 25 days left
+        expired.move_to_trash_at(now - TRASH_RETENTION_SECS - 1); // > 30 days ago
+
+        assert_eq!(recent.days_remaining_in_trash(now), Some(25));
+        assert_eq!(expired.days_remaining_in_trash(now), Some(0));
+
+        let recent_id = vault.add_entry(recent);
+        vault.add_entry(expired);
+        vault.add_entry(active);
+
+        // Search excludes trashed items
+        assert_eq!(vault.search("", None).len(), 1);
+        assert_eq!(vault.active_len(), 1);
+        assert_eq!(vault.trashed_len(), 2);
+
+        // Auto-purge removes only the >30-day item
+        let purged = vault.purge_expired_trash(now);
+        assert_eq!(purged, 1);
+        assert_eq!(vault.trashed_len(), 1);
+
+        // Restore brings it back to active search
+        let entry = vault
+            .get_entry_mut(recent_id)
+            .ok_or(VaultError::EntryNotFound)?;
+        entry.restore_from_trash();
+        assert_eq!(vault.active_len(), 2);
+        assert_eq!(vault.trashed_len(), 0);
 
         Ok(())
     }

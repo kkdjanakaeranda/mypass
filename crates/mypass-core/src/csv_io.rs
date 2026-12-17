@@ -39,7 +39,7 @@ pub fn export_google_csv(vault: &Vault) -> (Zeroizing<String>, usize) {
     let mut out = Zeroizing::new(String::from("name,url,username,password,note\n"));
     let mut count = 0_usize;
 
-    for entry in vault.entries() {
+    for entry in vault.active_entries() {
         // Pure passwordless secure notes have no Chrome password equivalent.
         if entry.category() == Category::Notes
             && entry.username().is_empty()
@@ -148,7 +148,7 @@ pub(crate) fn is_duplicate_entry(vault: &Vault, candidate: &VaultEntry) -> bool 
     let cand_user = candidate.username().trim().to_ascii_lowercase();
     let cand_pass = candidate.password().expose();
 
-    vault.entries().iter().any(|existing| {
+    vault.active_entries().any(|existing| {
         let same_user = existing.username().trim().to_ascii_lowercase() == cand_user;
         let same_pass = existing.password().expose() == cand_pass;
         if !same_user || !same_pass {
