@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -46,11 +48,63 @@ jobs:
           }
           Set-Content -Path "installer-dist\SHA256SUMS.txt" -Value $lines -Encoding ASCII
 
+      - name: Generate Categorized Release Notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $currentTag = $env:GITHUB_REF_NAME
+          $prevTag = git describe --tags --abbrev=0 "$currentTag^" 2>$null
+          $range = if ($prevTag) { "$prevTag..$currentTag" } else { "$currentTag" }
+
+          $commits = git log $range --no-merges --pretty=format:"%h|%s"
+          $features = @()
+          $fixes = @()
+          $other = @()
+
+          foreach ($line in $commits) {
+            if (-not $line) { continue }
+            $parts = $line -split '\|', 2
+            $sha = $parts[0]
+            $msg = $parts[1]
+            if ($msg -match '^chore\(workspace\): bump version') { continue }
+
+            if ($msg -match '^feat(\([^)]+\))?:\s*(.+)$') {
+              $features += "- $($Matches[2]) (`$sha`)"
+            } elseif ($msg -match '^fix(\([^)]+\))?:\s*(.+)$') {
+              $fixes += "- $($Matches[2]) (`$sha`)"
+            } else {
+              $other += "- $msg (`$sha`)"
+            }
+          }
+
+          $notes = @("## MyPass $currentTag", "")
+          if ($features.Count -gt 0) {
+            $notes += "### New Features"
+            $notes += $features
+            $notes += ""
+          }
+          if ($fixes.Count -gt 0) {
+            $notes += "### Bug Fixes"
+            $notes += $fixes
+            $notes += ""
+          }
+          if ($other.Count -gt 0) {
+            $notes += "### Maintenance & Improvements"
+            $notes += $other
+            $notes += ""
+          }
+          if ($prevTag) {
+            $notes += "**Full Changelog**: https://github.com/$($env:GITHUB_REPOSITORY)/compare/$prevTag...$currentTag"
+          }
+
+          Set-Content -Path "release-notes.md" -Value ($notes -join "`n") -Encoding UTF8
+
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: release-notes.md
           files: |
             installer-dist/MyPass-Setup.exe
             installer-dist/MyPass-Setup-*.exe
