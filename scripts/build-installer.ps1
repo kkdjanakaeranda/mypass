@@ -131,6 +131,7 @@ sealed class SetupWizardForm : Form
 
     // Step 4 controls
     CheckBox chkLaunchNow;
+    CheckBox chkSetupExtension;
     Label lblFinishSummary;
 
     readonly Panel[] pages = new Panel[4];
@@ -373,17 +374,26 @@ sealed class SetupWizardForm : Form
         // Page 3: Finish
         Panel p3 = new Panel { Dock = DockStyle.Fill };
         p3.Controls.Add(MakeHeading("Installation Complete!", 0));
-        lblFinishSummary = MakeBody("", 44, 150);
+        lblFinishSummary = MakeBody("", 44, 140);
         chkLaunchNow = new CheckBox
         {
             Text = "Launch MyPass v" + Version + " now",
             Checked = true,
-            Location = new Point(0, 212),
+            Location = new Point(0, 198),
             AutoSize = true,
             Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
             ForeColor = Slate900
         };
-        p3.Controls.AddRange(new Control[] { lblFinishSummary, chkLaunchNow });
+        chkSetupExtension = new CheckBox
+        {
+            Text = "Open bundled Chrome / Edge extension folder to set up autofill",
+            Checked = true,
+            Location = new Point(0, 228),
+            AutoSize = true,
+            Font = new Font("Segoe UI", 9f, FontStyle.Regular),
+            ForeColor = Slate900
+        };
+        p3.Controls.AddRange(new Control[] { lblFinishSummary, chkLaunchNow, chkSetupExtension });
         pages[3] = p3;
 
         foreach (Panel p in pages) contentPanel.Controls.Add(p);
@@ -479,9 +489,17 @@ sealed class SetupWizardForm : Form
         }
         else if (currentStep == 3)
         {
+            string dir = txtPath.Text.Trim();
+            if (chkSetupExtension.Checked)
+            {
+                string extDir = Path.Combine(dir, "extensions", "mypass-browser");
+                if (Directory.Exists(extDir))
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe", "\"" + extDir + "\"") { UseShellExecute = true });
+                }
+            }
             if (chkLaunchNow.Checked)
             {
-                string dir = txtPath.Text.Trim();
                 string exe = Path.Combine(dir, "mypass-gui.exe");
                 if (File.Exists(exe))
                 {
