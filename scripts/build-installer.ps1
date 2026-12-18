@@ -10,16 +10,25 @@ $version = "1.0.8"
 $outDir = Join-Path $repoRoot "installer-dist"
 $stageDir = Join-Path $outDir "_stage"
 
-$guiExe = Join-Path $repoRoot "target\release\mypass-gui.exe"
+$guiExe = Join-Path $repoRoot "target\release\mypass-tauri.exe"
 $hostExe = Join-Path $repoRoot "target\release\mypass-host.exe"
 $logoIco = Join-Path $repoRoot "crates\mypass-gui\assets\logo.ico"
 $logoPng = Join-Path $repoRoot "crates\mypass-gui\assets\logo.png"
 $extDir = Join-Path $repoRoot "extensions\mypass-browser"
+$distDir = Join-Path $repoRoot "apps\mypass-desktop\dist"
+
+if (-not (Test-Path $distDir)) {
+    Write-Host "Building Tauri v2 React frontend..." -ForegroundColor Yellow
+    Push-Location (Join-Path $repoRoot "apps\mypass-desktop")
+    npm.cmd ci
+    npm.cmd run build
+    Pop-Location
+}
 
 if (-not (Test-Path $guiExe) -or -not (Test-Path $hostExe)) {
-    Write-Host "Building release binaries..." -ForegroundColor Yellow
+    Write-Host "Building release binaries (mypass-tauri + mypass-host)..." -ForegroundColor Yellow
     Push-Location $repoRoot
-    cargo build --release --workspace
+    cargo build --release -p mypass-tauri -p mypass-host
     Pop-Location
 }
 
@@ -31,7 +40,7 @@ $payloadRoot = Join-Path $stageDir "payload"
 $payloadExt = Join-Path $payloadRoot "extensions\mypass-browser"
 New-Item -ItemType Directory -Force -Path $payloadExt | Out-Null
 
-Copy-Item $guiExe (Join-Path $payloadRoot "mypass-gui.exe")
+Copy-Item $guiExe (Join-Path $payloadRoot "MyPass.exe")
 Copy-Item $hostExe (Join-Path $payloadRoot "mypass-host.exe")
 Copy-Item $logoIco (Join-Path $payloadRoot "logo.ico")
 Copy-Item (Join-Path $extDir "*") $payloadExt -Recurse -Force
@@ -46,6 +55,8 @@ $confirm = [System.Windows.Forms.MessageBox]::Show(
 )
 if ($confirm -ne [System.Windows.Forms.DialogResult]::Yes) { exit 0 }
 
+Stop-Process -Name "MyPass" -ErrorAction SilentlyContinue
+Stop-Process -Name "mypass-tauri" -ErrorAction SilentlyContinue
 Stop-Process -Name "mypass-gui" -ErrorAction SilentlyContinue
 Stop-Process -Name "mypass-host" -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 300
@@ -500,7 +511,7 @@ sealed class SetupWizardForm : Form
             }
             if (chkLaunchNow.Checked)
             {
-                string exe = Path.Combine(dir, "mypass-gui.exe");
+                string exe = Path.Combine(dir, "MyPass.exe");
                 if (File.Exists(exe))
                 {
                     Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = dir, UseShellExecute = true });
@@ -531,15 +542,19 @@ sealed class SetupWizardForm : Form
             try
             {
                 UpdateProgress(15, "Closing any running MyPass processes...");
+                KillRunning("MyPass");
+                KillRunning("mypass-tauri");
                 KillRunning("mypass-gui");
                 KillRunning("mypass-host");
                 Thread.Sleep(250);
 
                 UpdateProgress(35, "Extracting MyPass v" + Version + " files...");
                 Directory.CreateDirectory(installDir);
+                string legacyExe = Path.Combine(installDir, "mypass-gui.exe");
+                if (File.Exists(legacyExe)) { try { File.Delete(legacyExe); } catch { } }
                 ExtractEmbeddedZip("payload.zip", installDir);
 
-                string targetExe = Path.Combine(installDir, "mypass-gui.exe");
+                string targetExe = Path.Combine(installDir, "MyPass.exe");
                 string iconPath = Path.Combine(installDir, "logo.ico");
                 string uninstallPath = Path.Combine(installDir, "uninstall.ps1");
 
