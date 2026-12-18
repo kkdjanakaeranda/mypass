@@ -4,6 +4,7 @@ members = [
     "crates/mypass-core",
     "crates/mypass-gui",
     "crates/mypass-host",
+    "apps/mypass-desktop/src-tauri",
 ]
 
 [workspace.package]

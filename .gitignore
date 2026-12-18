@@ -3,6 +3,11 @@
 /installer-dist/
 **/*.rs.bk
 
+# Tauri frontend build artifacts & dependencies
+apps/mypass-desktop/node_modules/
+apps/mypass-desktop/dist/
+apps/mypass-desktop/src-tauri/gen/
+
 # Browser extension signing keys & packed packages
 *.pem
 *.crx
