@@ -157,13 +157,14 @@ export function SettingsView({
     }
   };
 
+  const cleanExtDir = (
+    bootstrap.bridge_status.extension_dir ?? "extensions\\mypass-browser"
+  ).replace(/^\\\\\?\\/, "");
+
   return (
-    <div className="max-w-[740px] space-y-5 pb-10">
+    <div className="max-w-[880px] mx-auto w-full space-y-4 pb-10">
       {/* Appearance */}
-      <section
-        className="p-6 rounded-2xl border"
-        style={{ background: "var(--surface)", borderColor: "var(--border)" }}
-      >
+      <section className="p-6 rounded-2xl card-elevated">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h3 className="text-lg font-bold">Appearance & Accent Theme</h3>
@@ -206,10 +207,7 @@ export function SettingsView({
       </section>
 
       {/* Windows Hello / Passkey */}
-      <section
-        className="p-6 rounded-2xl border"
-        style={{ background: "var(--surface)", borderColor: "var(--border)" }}
-      >
+      <section className="p-6 rounded-2xl card-elevated">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h3 className="text-lg font-bold flex items-center gap-2">
@@ -271,10 +269,7 @@ export function SettingsView({
       </section>
 
       {/* Browser Autofill Integration */}
-      <section
-        className="p-6 rounded-2xl border"
-        style={{ background: "var(--surface)", borderColor: "var(--border)" }}
-      >
+      <section className="p-6 rounded-2xl card-elevated">
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="text-lg font-bold flex items-center gap-2">
@@ -313,21 +308,14 @@ export function SettingsView({
             className="p-3 rounded-xl border flex items-center justify-between gap-2"
             style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
           >
-            <span className="text-[11px] font-mono truncate" style={{ color: "var(--muted)" }}>
-              {bootstrap.bridge_status.extension_dir ?? "extensions\\mypass-browser"}
+            <span className="text-[11px] font-mono truncate" style={{ color: "var(--muted)" }} title={cleanExtDir}>
+              {cleanExtDir}
             </span>
             <div className="flex gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() =>
-                  onCopy(
-                    "Extension path",
-                    bootstrap.bridge_status.extension_dir ?? "extensions\\mypass-browser",
-                    false
-                  )
-                }
-                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1 cursor-pointer"
-                style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                onClick={() => onCopy("Extension path", cleanExtDir, false)}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold btn-ghost flex items-center gap-1 cursor-pointer"
               >
                 <Copy size={12} /> Copy Path
               </button>
@@ -336,8 +324,7 @@ export function SettingsView({
                 onClick={() =>
                   api.openExtensionFolder().catch((err) => onNotify(String(err), true))
                 }
-                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1 cursor-pointer"
-                style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold btn-ghost flex items-center gap-1 cursor-pointer"
               >
                 <FolderOpen size={12} /> Open Folder
               </button>
@@ -394,10 +381,7 @@ export function SettingsView({
       </section>
 
       {/* Master Password Rotation */}
-      <section
-        className="p-6 rounded-2xl border"
-        style={{ background: "var(--surface)", borderColor: "var(--border)" }}
-      >
+      <section className="p-6 rounded-2xl card-elevated">
         <h3 className="text-lg font-bold flex items-center gap-2">
           <KeyRound size={18} style={{ color: "var(--accent)" }} />
           Vault Security & Master Password
@@ -444,10 +428,7 @@ export function SettingsView({
       </section>
 
       {/* About */}
-      <section
-        className="p-6 rounded-2xl border flex items-center justify-between gap-4"
-        style={{ background: "var(--surface)", borderColor: "var(--border)" }}
-      >
+      <section className="p-6 rounded-2xl card-elevated flex items-center justify-between gap-4 flex-wrap">
         <div>
           <h3 className="text-sm font-bold">
             MyPass v{bootstrap.app_version} — Tauri v2 + Pure Rust Core

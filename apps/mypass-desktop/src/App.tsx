@@ -431,7 +431,9 @@ export default function App() {
                 </div>
                 {item.badge !== undefined && (
                   <span
-                    className="xl:static absolute top-1 right-1 text-[9px] xl:text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none"
+                    className={`${
+                      item.accentBadge ? "inline-block" : "hidden xl:inline-block"
+                    } xl:static absolute top-0.5 right-1 text-[9px] xl:text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none`}
                     style={{
                       background: item.accentBadge || active ? "var(--accent)" : "var(--surface-alt)",
                       color: item.accentBadge || active ? "#ffffff" : "var(--muted)",
@@ -716,25 +718,17 @@ export default function App() {
 
               {/* Password Generator View */}
               {tab === "generator" && (
-                <section
-                  className="max-w-[580px] p-6 rounded-2xl border space-y-4"
-                  style={{ background: "var(--surface)", borderColor: "var(--border)" }}
-                >
-                  <div>
-                    <h2 className="text-lg font-bold">Password Generator</h2>
-                    <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
-                      Cryptographically secure CSPRNG passwords powered by mypass-core.
-                    </p>
-                  </div>
-
-                  <div
-                    className="p-4 rounded-xl border font-mono text-lg break-all select-text flex items-center justify-between gap-3"
-                    style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
-                  >
-                    <span>{genResult?.password ?? "..."}</span>
+                <section className="max-w-[680px] mx-auto w-full p-6 rounded-2xl card-elevated space-y-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="text-lg font-bold">Password Generator</h2>
+                      <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
+                        Cryptographically secure CSPRNG passwords powered by mypass-core.
+                      </p>
+                    </div>
                     {genResult && (
                       <span
-                        className="text-[11px] font-sans font-bold px-2.5 py-1 rounded-full shrink-0"
+                        className="text-[11px] font-bold px-3 py-1 rounded-full shrink-0"
                         style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
                       >
                         {genResult.strength}
@@ -742,10 +736,33 @@ export default function App() {
                     )}
                   </div>
 
+                  <div
+                    className="p-4 rounded-xl border space-y-2.5"
+                    style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+                  >
+                    <div className="font-mono text-lg sm:text-xl font-semibold tracking-wide break-all select-text">
+                      {genResult?.password ?? "..."}
+                    </div>
+                    <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: "var(--border)" }}>
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${Math.min(100, Math.max(20, (genCfg.length / 32) * 100))}%`,
+                          background: "var(--accent)",
+                        }}
+                      />
+                    </div>
+                  </div>
+
                   <div>
                     <div className="flex justify-between text-xs font-semibold mb-1.5">
-                      <span>Length</span>
-                      <span style={{ color: "var(--accent)" }}>{genCfg.length} characters</span>
+                      <span>Password Length</span>
+                      <span
+                        className="font-mono px-2 py-0.5 rounded-md"
+                        style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+                      >
+                        {genCfg.length} characters
+                      </span>
                     </div>
                     <input
                       type="range"
@@ -753,51 +770,52 @@ export default function App() {
                       max={64}
                       value={genCfg.length}
                       onChange={(e) => setGenCfg((c) => ({ ...c, length: Number(e.target.value) }))}
-                      className="w-full accent-[var(--accent)]"
+                      className="w-full accent-[var(--accent)] cursor-pointer"
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                     {(
                       [
                         ["uppercase", "Uppercase (A–Z)"],
                         ["lowercase", "Lowercase (a–z)"],
                         ["digits", "Digits (0–9)"],
                         ["symbols", "Symbols (!@#$...)"],
-                        ["exclude_ambiguous", "Exclude ambiguous (0, O, l, 1)"],
+                        ["exclude_ambiguous", "Exclude ambiguous characters (0, O, l, 1)"],
                       ] as const
                     ).map(([key, label]) => (
                       <label
                         key={key}
-                        className="flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer"
+                        className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors hover:border-[var(--accent-border)] ${
+                          key === "exclude_ambiguous" ? "sm:col-span-2" : ""
+                        }`}
                         style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
                       >
                         <input
                           type="checkbox"
                           checked={genCfg[key]}
                           onChange={(e) => setGenCfg((c) => ({ ...c, [key]: e.target.checked }))}
-                          className="accent-[var(--accent)]"
+                          className="accent-[var(--accent)] w-3.5 h-3.5"
                         />
-                        <span>{label}</span>
+                        <span className="font-medium">{label}</span>
                       </label>
                     ))}
                   </div>
 
-                  <div className="flex gap-2.5 pt-2">
+                  <div className="flex gap-2.5 pt-1">
                     <button
                       type="button"
                       onClick={() => api.generatePassword(genCfg).then(setGenResult).catch(() => {})}
-                      className="px-4 py-2.5 rounded-xl text-xs font-semibold border cursor-pointer"
-                      style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+                      className="px-4 py-2.5 rounded-xl text-xs font-semibold btn-ghost flex items-center gap-1.5 cursor-pointer"
                     >
-                      Regenerate
+                      <RefreshCw size={13} /> Regenerate
                     </button>
                     <button
                       type="button"
                       onClick={() =>
                         genResult && void handleCopy("Generated password", genResult.password, true)
                       }
-                      className="px-5 py-2.5 rounded-xl text-xs font-semibold btn-primary flex items-center gap-1.5 cursor-pointer"
+                      className="flex-1 sm:flex-none px-6 py-2.5 rounded-xl text-xs font-semibold btn-primary flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Copy size={14} /> Copy Password
                     </button>
@@ -807,10 +825,7 @@ export default function App() {
 
               {/* Security Audit View */}
               {tab === "audit" && (
-                <section
-                  className="p-6 rounded-2xl border space-y-5"
-                  style={{ background: "var(--surface)", borderColor: "var(--border)" }}
-                >
+                <section className="max-w-[920px] mx-auto w-full p-6 rounded-2xl card-elevated space-y-5">
                   <div className="flex items-center gap-4">
                     <HealthRing score={snapshot.audit.health_score} size={64} />
                     <div>
@@ -906,10 +921,7 @@ export default function App() {
 
               {/* 30-Day Recycle Bin View */}
               {tab === "trash" && (
-                <section
-                  className="p-6 rounded-2xl border space-y-4"
-                  style={{ background: "var(--surface)", borderColor: "var(--border)" }}
-                >
+                <section className="max-w-[920px] mx-auto w-full p-6 rounded-2xl card-elevated space-y-4">
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2.5">
