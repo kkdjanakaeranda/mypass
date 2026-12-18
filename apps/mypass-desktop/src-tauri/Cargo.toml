@@ -23,5 +23,9 @@ serde_json = { workspace = true }
 tauri = { version = "2", features = [] }
 zeroize = { workspace = true }
 
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
 [lints]
 workspace = true
