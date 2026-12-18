@@ -109,10 +109,16 @@ export function DetailDrawer({
           : "#ef4444";
 
   return (
-    <aside
-      className="w-[380px] shrink-0 border-l flex flex-col h-full overflow-hidden"
-      style={{ background: "var(--surface)", borderColor: "var(--border)" }}
-    >
+    <>
+      {/* Backdrop for compact/medium windows when drawer overlays content */}
+      <div
+        onClick={onClose}
+        className="fixed inset-0 bg-black/30 backdrop-blur-[1px] z-20 lg:hidden"
+      />
+      <aside
+        className="drawer-enter fixed lg:static top-9 lg:top-0 bottom-0 right-0 z-30 w-[min(376px,92vw)] lg:w-[348px] xl:w-[376px] shrink-0 border-l flex flex-col h-[calc(100vh-2.25rem)] lg:h-full overflow-hidden shadow-2xl lg:shadow-none"
+        style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+      >
       {/* Header */}
       <div className="p-5 border-b" style={{ borderColor: "var(--border)" }}>
         <div className="flex items-start justify-between gap-3">
@@ -388,6 +394,7 @@ export function DetailDrawer({
           </button>
         )}
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }

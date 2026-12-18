@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Briefcase,
@@ -7,6 +7,7 @@ import {
   CreditCard,
   FileText,
   FolderOpen,
+  Globe,
   KeyRound,
   LayoutGrid,
   Lock,
@@ -64,6 +65,7 @@ export default function App() {
   const [showExtGuide, setShowExtGuide] = useState(false);
   const [guideExtId, setGuideExtId] = useState("");
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Generator state
   const [genCfg, setGenCfg] = useState<GeneratorInput>({
@@ -156,6 +158,47 @@ export default function App() {
     }, 1000);
     return () => clearInterval(interval);
   }, [snapshot, handleLock, notify]);
+
+  // Keyboard shortcuts when unlocked: Ctrl+K (search), Ctrl+N (new), Ctrl+L (lock), Esc (close)
+  useEffect(() => {
+    if (!snapshot) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT";
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      } else if (e.key === "/" && !inInput) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        setFormModal({
+          open: true,
+          editing: null,
+          defaultCategory: tab === "Notes" ? "Notes" : "Login",
+        });
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        void handleLock();
+      } else if (e.key === "Escape") {
+        if (formModal.open) {
+          setFormModal({ open: false, editing: null, defaultCategory: "Login" });
+        } else if (selectedId) {
+          setSelectedId(null);
+        } else if (search) {
+          setSearch("");
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [snapshot, tab, handleLock, formModal.open, selectedId, search]);
 
   // Refresh generator when entering generator tab or changing config
   useEffect(() => {
@@ -258,6 +301,18 @@ export default function App() {
     [snapshot, selectedId]
   );
 
+  const countByCat = useMemo(() => {
+    if (!snapshot) return { Login: 0, Notes: 0, Finance: 0, Work: 0, Personal: 0, favorites: 0 };
+    return {
+      Login: snapshot.entries.filter((e) => e.category === "Login").length,
+      Notes: snapshot.entries.filter((e) => e.category === "Notes").length,
+      Finance: snapshot.entries.filter((e) => e.category === "Finance").length,
+      Work: snapshot.entries.filter((e) => e.category === "Work").length,
+      Personal: snapshot.entries.filter((e) => e.category === "Personal").length,
+      favorites: snapshot.entries.filter((e) => e.favorite).length,
+    };
+  }, [snapshot]);
+
   if (!bootstrap) {
     return (
       <div className="h-screen w-screen flex flex-col">
@@ -308,15 +363,15 @@ export default function App() {
   const cycleSort = () =>
     setSortOrder((s) => (s === "alpha" ? "updated" : s === "updated" ? "used" : "alpha"));
 
-  const navItems: Array<{ id: SidebarTab; label: string; icon: typeof LayoutGrid; badge?: number }> = [
+  const navItems: Array<{ id: SidebarTab; label: string; icon: typeof LayoutGrid; badge?: number; accentBadge?: boolean }> = [
     { id: "dashboard", label: "Dashboard", icon: LayoutGrid },
-    { id: "Login", label: "Passwords", icon: Shield },
-    { id: "Notes", label: "Notes", icon: FileText },
-    { id: "favorites", label: "Favorites", icon: Star },
-    { id: "Finance", label: "Finance", icon: CreditCard },
-    { id: "Work", label: "Work", icon: Briefcase },
-    { id: "Personal", label: "Personal", icon: User },
-    { id: "trash", label: "Trash", icon: Trash2, badge: snapshot.trashed.length || undefined },
+    { id: "Login", label: "Passwords", icon: Shield, badge: countByCat.Login || undefined },
+    { id: "Notes", label: "Notes", icon: FileText, badge: countByCat.Notes || undefined },
+    { id: "favorites", label: "Favorites", icon: Star, badge: countByCat.favorites || undefined },
+    { id: "Finance", label: "Finance", icon: CreditCard, badge: countByCat.Finance || undefined },
+    { id: "Work", label: "Work", icon: Briefcase, badge: countByCat.Work || undefined },
+    { id: "Personal", label: "Personal", icon: User, badge: countByCat.Personal || undefined },
+    { id: "trash", label: "Trash", icon: Trash2, badge: snapshot.trashed.length || undefined, accentBadge: true },
   ];
 
   const bottomItems: Array<{ id: SidebarTab; label: string; icon: typeof KeyRound }> = [
@@ -332,13 +387,19 @@ export default function App() {
       <Titlebar title={titlebarText} />
 
       <div className="flex-1 flex min-h-0">
-        {/* Left Slim Icon Rail */}
+        {/* Adaptive Responsive Sidebar: slim icon rail (< xl) -> full labeled sidebar (xl+) */}
         <nav
-          className="w-[74px] shrink-0 border-r flex flex-col items-center py-2.5 px-1.5 gap-0.5 overflow-y-auto"
+          className="w-[70px] xl:w-[204px] shrink-0 border-r flex flex-col py-3 px-1.5 xl:px-3 gap-0.5 overflow-y-auto transition-[width] duration-200"
           style={{ background: "var(--rail)", borderColor: "var(--border)" }}
         >
-          <div className="mb-1.5">
-            <MyPassLogo size={30} />
+          <div className="mb-3 px-1 flex items-center justify-center xl:justify-start gap-2.5">
+            <MyPassLogo size={32} />
+            <div className="hidden xl:block min-w-0">
+              <div className="text-sm font-bold leading-tight truncate">MyPass</div>
+              <div className="text-[10px] truncate" style={{ color: "var(--muted)" }}>
+                {bootstrap.vault_name}
+              </div>
+            </div>
           </div>
 
           {navItems.map((item) => {
@@ -347,22 +408,34 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
+                title={item.label}
                 onClick={() => {
                   setTab(item.id);
                   if (item.id === "trash") setSelectedId(null);
                 }}
-                className="relative w-full py-1.5 px-1 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-semibold cursor-pointer transition-colors"
+                className="relative w-full py-1.5 xl:py-2 px-1 xl:px-2.5 rounded-xl flex flex-col xl:flex-row items-center xl:justify-between gap-0.5 xl:gap-2.5 text-[10px] xl:text-xs font-semibold cursor-pointer transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
                 style={{
                   background: active ? "var(--accent-soft)" : "transparent",
                   color: active ? "var(--accent)" : "var(--muted)",
                 }}
               >
-                <item.icon size={15} />
-                <span>{item.label}</span>
+                {active && (
+                  <span
+                    className="hidden xl:block absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full"
+                    style={{ background: "var(--accent)" }}
+                  />
+                )}
+                <div className="flex flex-col xl:flex-row items-center gap-0.5 xl:gap-2.5 min-w-0">
+                  <item.icon size={16} className="shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </div>
                 {item.badge !== undefined && (
                   <span
-                    className="absolute top-1 right-1.5 text-[9px] font-bold px-1.5 rounded-full text-white"
-                    style={{ background: "var(--accent)" }}
+                    className="xl:static absolute top-1 right-1 text-[9px] xl:text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none"
+                    style={{
+                      background: item.accentBadge || active ? "var(--accent)" : "var(--surface-alt)",
+                      color: item.accentBadge || active ? "#ffffff" : "var(--muted)",
+                    }}
                   >
                     {item.badge}
                   </span>
@@ -371,8 +444,8 @@ export default function App() {
             );
           })}
 
-          <div className="flex-1" />
-          <div className="w-full h-px my-1" style={{ background: "var(--border)" }} />
+          <div className="flex-1 min-h-3" />
+          <div className="w-full h-px my-1.5" style={{ background: "var(--border)" }} />
 
           {bottomItems.map((item) => {
             const active = tab === item.id;
@@ -380,18 +453,25 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
+                title={item.label}
                 onClick={() => {
                   setTab(item.id);
                   setSelectedId(null);
                 }}
-                className="w-full py-1.5 px-1 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-semibold cursor-pointer transition-colors"
+                className="relative w-full py-1.5 xl:py-2 px-1 xl:px-2.5 rounded-xl flex flex-col xl:flex-row items-center gap-0.5 xl:gap-2.5 text-[10px] xl:text-xs font-semibold cursor-pointer transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
                 style={{
                   background: active ? "var(--accent-soft)" : "transparent",
                   color: active ? "var(--accent)" : "var(--muted)",
                 }}
               >
-                <item.icon size={15} />
-                <span>{item.label}</span>
+                {active && (
+                  <span
+                    className="hidden xl:block absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full"
+                    style={{ background: "var(--accent)" }}
+                  />
+                )}
+                <item.icon size={16} className="shrink-0" />
+                <span className="truncate">{item.label}</span>
               </button>
             );
           })}
@@ -400,13 +480,14 @@ export default function App() {
         {/* Main Workspace Column */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {/* Top Bar */}
-          <div className="px-5 py-2.5 flex items-center gap-2.5 shrink-0">
-            <div
-              className="flex-1 max-w-[340px] flex items-center gap-2 px-3.5 py-2 rounded-xl border"
-              style={{ background: "var(--surface)", borderColor: "var(--border)" }}
-            >
-              <Search size={15} style={{ color: "var(--muted)" }} />
+          <div
+            className="px-4 sm:px-6 py-2.5 flex items-center gap-2 sm:gap-2.5 shrink-0 border-b"
+            style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+          >
+            <div className="flex-1 max-w-[380px] flex items-center gap-2 px-3 py-1.5 rounded-xl input-field">
+              <Search size={14} style={{ color: "var(--muted)" }} className="shrink-0" />
               <input
+                ref={searchInputRef}
                 type="text"
                 value={search}
                 onChange={(e) => {
@@ -415,19 +496,30 @@ export default function App() {
                     setTab("dashboard");
                   }
                 }}
-                placeholder="Search my vault..."
-                className="flex-1 bg-transparent text-xs outline-none"
+                placeholder="Search passwords, URLs, notes..."
+                className="flex-1 min-w-0 bg-transparent text-xs outline-none"
                 style={{ color: "var(--text)" }}
               />
-              {search && (
+              {search ? (
                 <button
                   type="button"
                   onClick={() => setSearch("")}
-                  className="cursor-pointer"
+                  className="cursor-pointer p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/10"
                   style={{ color: "var(--muted)" }}
                 >
                   <X size={13} />
                 </button>
+              ) : (
+                <kbd
+                  className="hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded border shrink-0"
+                  style={{
+                    background: "var(--surface-alt)",
+                    borderColor: "var(--border)",
+                    color: "var(--muted)",
+                  }}
+                >
+                  Ctrl K
+                </kbd>
               )}
             </div>
 
@@ -435,7 +527,7 @@ export default function App() {
 
             {clipboardTimer > 0 && (
               <span
-                className="text-[11px] font-semibold px-2.5 py-1.5 rounded-full"
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-full shrink-0"
                 style={{
                   background: "var(--accent-soft)",
                   color: "var(--accent)",
@@ -447,9 +539,9 @@ export default function App() {
             )}
 
             <span
-              className="text-[11px] font-semibold px-2.5 py-1.5 rounded-full hidden lg:inline-block"
+              className="text-[11px] font-semibold px-2.5 py-1 rounded-full hidden lg:inline-block shrink-0"
               style={{
-                background: remainingLock <= 30 ? "rgba(239,68,68,0.14)" : "var(--surface)",
+                background: remainingLock <= 30 ? "rgba(239,68,68,0.14)" : "var(--surface-alt)",
                 color: remainingLock <= 30 ? "#ef4444" : "var(--muted)",
                 border: "1px solid var(--border)",
               }}
@@ -466,26 +558,27 @@ export default function App() {
                   defaultCategory: tab === "Notes" ? "Notes" : "Login",
                 })
               }
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold btn-primary cursor-pointer"
+              title="Add Item (Ctrl+N)"
+              className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold btn-primary cursor-pointer shrink-0"
             >
-              <Plus size={14} /> {tab === "Notes" ? "Add Note" : "Add Item"}
+              <Plus size={14} />
+              <span className="hidden sm:inline">{tab === "Notes" ? "Add Note" : "Add Item"}</span>
             </button>
 
             <button
               type="button"
               onClick={handleReload}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer"
-              style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold btn-ghost cursor-pointer shrink-0"
               title="Reload vault from disk"
             >
-              <RefreshCw size={13} /> Refresh
+              <RefreshCw size={13} />
+              <span className="hidden md:inline">Refresh</span>
             </button>
 
             <button
               type="button"
               onClick={handleToggleDark}
-              className="p-2 rounded-xl border cursor-pointer"
-              style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+              className="p-1.5 rounded-xl btn-ghost cursor-pointer shrink-0"
               title="Toggle Dark / Light theme"
             >
               {bootstrap.config.dark_mode ? <Sun size={15} /> : <Moon size={15} />}
@@ -494,34 +587,17 @@ export default function App() {
             <button
               type="button"
               onClick={handleLock}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold btn-accent-soft cursor-pointer"
+              title="Lock Vault (Ctrl+L)"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold btn-accent-soft cursor-pointer shrink-0"
             >
-              <Lock size={13} /> Lock
+              <Lock size={13} />
+              <span className="hidden sm:inline">Lock</span>
             </button>
           </div>
 
-          {/* Toast Bar */}
-          {toast && (
-            <div className="px-6 pb-2">
-              <div
-                className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center justify-between"
-                style={{
-                  background: toast.isError ? "rgba(239,68,68,0.12)" : "var(--accent-soft)",
-                  color: toast.isError ? "#ef4444" : "var(--accent)",
-                  border: `1px solid ${toast.isError ? "rgba(239,68,68,0.3)" : "var(--accent-border)"}`,
-                }}
-              >
-                <span>{toast.msg}</span>
-                <button type="button" onClick={() => setToast(null)} className="cursor-pointer">
-                  <X size={13} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Content + Optional Slide-in Detail Drawer */}
-          <div className="flex-1 flex min-h-0 overflow-hidden">
-            <main className="flex-1 overflow-y-auto px-6 pb-8 space-y-5">
+          {/* Content + Responsive Detail Drawer */}
+          <div className="flex-1 flex min-h-0 overflow-hidden relative">
+            <main className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 pb-12 space-y-5">
               {/* Interactive Browser Extension Setup Guide Banner */}
               {showExtGuide && !bootstrap.bridge_status.configured && tab !== "settings" && (
                 <div
@@ -780,6 +856,45 @@ export default function App() {
                     </div>
                   )}
 
+                  {snapshot.audit.reused_groups.length > 0 && (
+                    <div className="space-y-2.5">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-red-500">
+                        Reused Password Groups ({snapshot.audit.reused_groups.length})
+                      </h3>
+                      {snapshot.audit.reused_groups.map((ids, idx) => (
+                        <div
+                          key={ids.join("-")}
+                          className="p-3.5 rounded-xl border space-y-2"
+                          style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+                        >
+                          <div className="text-[11px] font-bold" style={{ color: "var(--muted)" }}>
+                            Group #{idx + 1} — {ids.length} accounts share the same password
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {ids.map((id) => {
+                              const e = snapshot.entries.find((x) => x.id === id);
+                              if (!e) return null;
+                              return (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedId(e.id);
+                                    setTab("Login");
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg text-xs font-semibold btn-ghost cursor-pointer"
+                                >
+                                  {e.title}
+                                  {e.username ? ` (${e.username})` : ""}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   {snapshot.audit.weak_ids.length === 0 &&
                     snapshot.audit.reused_groups.length === 0 && (
                       <div className="p-6 rounded-xl text-center text-sm font-semibold text-emerald-500 bg-emerald-500/10">
@@ -919,22 +1034,81 @@ export default function App() {
 
               {/* Dashboard Home Overview */}
               {showDashboardHome && (
-                <div className="space-y-5">
+                <div className="space-y-4">
+                  {/* Quick Actions & Browser Status Strip */}
+                  <div className="px-4 py-2.5 rounded-2xl card-elevated flex items-center justify-between gap-2.5 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className="text-[10px] font-bold uppercase tracking-wider mr-1 hidden sm:inline"
+                        style={{ color: "var(--muted)" }}
+                      >
+                        Quick Actions
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormModal({ open: true, editing: null, defaultCategory: "Login" })
+                        }
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold btn-primary flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus size={13} /> New Login
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormModal({ open: true, editing: null, defaultCategory: "Notes" })
+                        }
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold btn-ghost flex items-center gap-1 cursor-pointer"
+                      >
+                        <FileText size={13} /> Secure Note
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab("generator")}
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold btn-ghost flex items-center gap-1 cursor-pointer"
+                      >
+                        <KeyRound size={13} /> Generator
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setTab("settings")}
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-full flex items-center gap-1.5 cursor-pointer transition-colors"
+                      style={{
+                        background: bootstrap.bridge_status.configured
+                          ? "rgba(16,185,129,0.12)"
+                          : "var(--surface-alt)",
+                        color: bootstrap.bridge_status.configured ? "#10b981" : "var(--muted)",
+                        border: `1px solid ${
+                          bootstrap.bridge_status.configured
+                            ? "rgba(16,185,129,0.28)"
+                            : "var(--border)"
+                        }`,
+                      }}
+                    >
+                      <Globe size={12} />
+                      {bootstrap.bridge_status.configured
+                        ? "Browser Autofill: Connected"
+                        : "Set Up Browser Autofill"}
+                    </button>
+                  </div>
+
                   {/* 4 KPI Cards */}
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     <button
                       type="button"
                       onClick={() => setTab("audit")}
-                      className="p-4 rounded-2xl border flex items-center gap-3.5 text-left cursor-pointer hover:border-[var(--accent)] transition-colors"
-                      style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                      className="p-4 rounded-2xl card-interactive flex items-center gap-3 text-left cursor-pointer"
                     >
-                      <HealthRing score={snapshot.audit.health_score} size={50} />
-                      <div>
+                      <HealthRing score={snapshot.audit.health_score} size={46} />
+                      <div className="min-w-0">
                         <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>
                           Security Score
                         </div>
-                        <div className="text-xl font-bold" style={{ color: "var(--accent)" }}>
-                          {snapshot.audit.health_score} / 100
+                        <div className="text-xl font-bold leading-tight mt-0.5" style={{ color: "var(--accent)" }}>
+                          {snapshot.audit.health_score}
+                          <span className="text-xs font-semibold opacity-70"> / 100</span>
                         </div>
                       </div>
                     </button>
@@ -942,16 +1116,15 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setTab("Login")}
-                      className="p-4 rounded-2xl border text-left cursor-pointer hover:border-[var(--accent)] transition-colors"
-                      style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                      className="p-4 rounded-2xl card-interactive text-left cursor-pointer"
                     >
                       <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>
                         Saved Logins
                       </div>
-                      <div className="text-2xl font-bold mt-1">
+                      <div className="text-2xl font-bold mt-0.5 leading-tight">
                         {snapshot.entries.filter((e) => e.category !== "Notes").length}
                       </div>
-                      <div className="text-[11px]" style={{ color: "var(--muted)" }}>
+                      <div className="text-[11px] mt-0.5" style={{ color: "var(--muted)" }}>
                         Encrypted credentials
                       </div>
                     </button>
@@ -959,31 +1132,27 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setTab("Notes")}
-                      className="p-4 rounded-2xl border text-left cursor-pointer hover:border-[var(--accent)] transition-colors"
-                      style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                      className="p-4 rounded-2xl card-interactive text-left cursor-pointer"
                     >
                       <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>
                         Secure Notes
                       </div>
-                      <div className="text-2xl font-bold mt-1">
+                      <div className="text-2xl font-bold mt-0.5 leading-tight">
                         {snapshot.entries.filter((e) => e.category === "Notes").length}
                       </div>
-                      <div className="text-[11px]" style={{ color: "var(--muted)" }}>
+                      <div className="text-[11px] mt-0.5" style={{ color: "var(--muted)" }}>
                         Private encrypted notes
                       </div>
                     </button>
 
-                    <div
-                      className="p-4 rounded-2xl border"
-                      style={{ background: "var(--surface)", borderColor: "var(--border)" }}
-                    >
+                    <div className="p-4 rounded-2xl card-elevated">
                       <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>
                         2FA Protected
                       </div>
-                      <div className="text-2xl font-bold mt-1" style={{ color: "var(--accent)" }}>
+                      <div className="text-2xl font-bold mt-0.5 leading-tight" style={{ color: "var(--accent)" }}>
                         {snapshot.entries.filter((e) => e.has_totp).length}
                       </div>
-                      <div className="text-[11px]" style={{ color: "var(--muted)" }}>
+                      <div className="text-[11px] mt-0.5" style={{ color: "var(--muted)" }}>
                         Live TOTP tokens
                       </div>
                     </div>
@@ -1041,7 +1210,7 @@ export default function App() {
                         </p>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(255px,1fr))] gap-3">
                         {[...snapshot.entries]
                           .sort((a, b) => b.updated_at - a.updated_at)
                           .slice(0, 6)
@@ -1104,13 +1273,7 @@ export default function App() {
                         No items match this view.
                       </div>
                     ) : (
-                      <div
-                        className={`grid gap-3.5 ${
-                          selectedEntry
-                            ? "grid-cols-1 lg:grid-cols-2"
-                            : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
-                        }`}
-                      >
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(255px,1fr))] gap-3">
                         {groupedCards.map((group) => (
                           <EntryCard
                             key={group.map((g) => g.id).join("-")}
@@ -1158,6 +1321,31 @@ export default function App() {
           onNotify={notify}
         />
       )}
+
+      {/* Floating Toast Pill (no layout shift) */}
+      {toast && (
+        <div
+          className="fixed bottom-5 left-1/2 z-50 toast-float px-4 py-2.5 rounded-full text-xs font-semibold flex items-center gap-2.5 max-w-[90vw]"
+          style={{
+            background: toast.isError ? "#dc2626" : "var(--text)",
+            color: toast.isError ? "#ffffff" : "var(--canvas)",
+          }}
+        >
+          {toast.isError ? (
+            <AlertTriangle size={14} className="shrink-0" />
+          ) : (
+            <Check size={14} className="shrink-0" style={{ color: "var(--accent)" }} />
+          )}
+          <span className="truncate">{toast.msg}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -1196,8 +1384,15 @@ function EntryCard({
   onSelect: (id: string) => void;
   onQuickCopy: (entry: EntryDto) => void;
 }) {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const first = group[0];
   if (!first) return null;
+
+  const triggerQuickCopy = (entry: EntryDto) => {
+    onQuickCopy(entry);
+    setCopiedId(entry.id);
+    setTimeout(() => setCopiedId((prev) => (prev === entry.id ? null : prev)), 1500);
+  };
 
   // Secure Note Card
   if (group.length === 1 && first.category === "Notes") {
@@ -1206,10 +1401,9 @@ function EntryCard({
       <button
         type="button"
         onClick={() => onSelect(first.id)}
-        className="p-4 rounded-2xl border text-left flex flex-col justify-between gap-2 cursor-pointer transition-all hover:shadow-sm"
+        className="p-4 rounded-2xl card-interactive text-left flex flex-col justify-between gap-2 cursor-pointer"
         style={{
-          background: "var(--surface-alt)",
-          borderColor: selected ? "var(--accent)" : "var(--border)",
+          borderColor: selected ? "var(--accent)" : undefined,
         }}
       >
         <div>
@@ -1239,10 +1433,9 @@ function EntryCard({
 
   return (
     <div
-      className="rounded-2xl border overflow-hidden flex flex-col transition-all hover:shadow-sm"
+      className="rounded-2xl card-interactive overflow-hidden flex flex-col"
       style={{
-        background: "var(--surface-alt)",
-        borderColor: anySelected ? "var(--accent)" : "var(--border)",
+        borderColor: anySelected ? "var(--accent)" : undefined,
       }}
     >
       <div className="h-1 w-full" style={{ background: stripColor }} />
@@ -1319,11 +1512,20 @@ function EntryCard({
               </button>
               <button
                 type="button"
-                onClick={() => onQuickCopy(entry)}
-                className="px-2.5 py-1 rounded-lg text-[10px] font-semibold border cursor-pointer shrink-0 hover:border-[var(--accent)]"
-                style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                onClick={() => triggerQuickCopy(entry)}
+                className="px-2.5 py-1 rounded-lg text-[10px] font-semibold btn-ghost cursor-pointer shrink-0 flex items-center gap-1"
+                style={
+                  copiedId === entry.id
+                    ? {
+                        background: "rgba(16,185,129,0.14)",
+                        borderColor: "rgba(16,185,129,0.4)",
+                        color: "#10b981",
+                      }
+                    : undefined
+                }
               >
-                Copy
+                {copiedId === entry.id ? <Check size={11} /> : <Copy size={11} />}
+                {copiedId === entry.id ? "Copied" : "Copy"}
               </button>
             </div>
           );
