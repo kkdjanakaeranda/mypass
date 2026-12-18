@@ -1,5 +1,18 @@
 import { useState } from "react";
-import { Eye, EyeOff, Fingerprint, FolderOpen, KeyRound, Lock, Moon, Plus, ShieldCheck, Sun } from "lucide-react";
+import {
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Fingerprint,
+  FolderOpen,
+  HardDrive,
+  KeyRound,
+  Lock,
+  Moon,
+  Plus,
+  ShieldCheck,
+  Sun,
+} from "lucide-react";
 import { api } from "../api";
 import type { BootstrapState, VaultSnapshot } from "../types";
 import { MyPassLogo } from "./MyPassLogo";
@@ -77,32 +90,76 @@ export function LockScreen({
   };
 
   return (
-    <div className="flex-1 flex min-h-0" style={{ background: "var(--canvas)" }}>
-      {/* Left Brand Panel */}
+    <div className="flex-1 flex min-h-0 overflow-hidden" style={{ background: "var(--canvas)" }}>
+      {/* Left Deep-Obsidian Brand Hero Panel */}
       <aside
-        className="hidden md:flex w-[42%] max-w-[440px] flex-col justify-between p-10 border-r"
-        style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+        className="hidden md:flex w-[43%] max-w-[440px] flex-col justify-between p-8 lg:p-9 relative overflow-hidden text-slate-100 shrink-0"
+        style={{
+          background: "linear-gradient(155deg, #0b1222 0%, #111b33 55%, #0c1324 100%)",
+          borderRight: "1px solid rgba(255,255,255,0.08)",
+        }}
       >
-        <div>
+        {/* Subtle ambient accent aurora glows */}
+        <div
+          className="pointer-events-none absolute -top-24 -left-20 w-72 h-72 rounded-full blur-3xl opacity-30"
+          style={{ background: "var(--accent)" }}
+        />
+        <div
+          className="pointer-events-none absolute -bottom-28 -right-20 w-72 h-72 rounded-full blur-3xl opacity-20"
+          style={{ background: "var(--accent-grad-end)" }}
+        />
+        {/* Subtle dot grid texture */}
+        <div
+          className="pointer-events-none absolute inset-0 opacity-[0.06]"
+          style={{
+            backgroundImage: "radial-gradient(#ffffff 1px, transparent 1px)",
+            backgroundSize: "20px 20px",
+          }}
+        />
+
+        {/* Top Brand Identity */}
+        <div className="relative space-y-6">
           <div className="flex items-center gap-3.5">
-            <MyPassLogo size={46} />
+            <div
+              className="p-1 rounded-2xl shadow-lg"
+              style={{
+                background: "rgba(255,255,255,0.06)",
+                border: "1px solid rgba(255,255,255,0.12)",
+              }}
+            >
+              <MyPassLogo size={42} />
+            </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-2xl font-bold tracking-tight">MyPass</h1>
+                <h1 className="text-xl font-bold tracking-tight text-white">MyPass</h1>
                 <span
-                  className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
-                  style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+                  className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                  style={{
+                    background: "var(--accent-soft)",
+                    color: "var(--accent-grad-end)",
+                    border: "1px solid var(--accent-border)",
+                  }}
                 >
                   v{bootstrap.app_version}
                 </span>
               </div>
-              <p className="text-xs" style={{ color: "var(--muted)" }}>
-                Local-First Password Wallet
-              </p>
+              <p className="text-xs text-slate-400">Local-First Password Wallet</p>
             </div>
           </div>
 
-          <div className="mt-10 space-y-5">
+          {/* Hero Tagline */}
+          <div className="pt-1">
+            <h2 className="text-lg font-semibold text-white leading-snug">
+              Your passwords stay on your device —{" "}
+              <span style={{ color: "var(--accent-grad-end)" }}>never in the cloud.</span>
+            </h2>
+            <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+              Built in pure Rust with memory-hard cryptography and instant Windows Hello unlock.
+            </p>
+          </div>
+
+          {/* Frosted Glass Security Spec Cards */}
+          <div className="space-y-2.5 pt-1">
             {[
               {
                 icon: ShieldCheck,
@@ -117,19 +174,30 @@ export function LockScreen({
               {
                 icon: Lock,
                 title: "100% Offline & Zeroized",
-                desc: "Secrets stay on your disk and wipe from RAM immediately on lock.",
+                desc: "Zero telemetry. Secrets wipe from RAM immediately on lock.",
               },
             ].map((item) => (
-              <div key={item.title} className="flex items-start gap-3.5">
+              <div
+                key={item.title}
+                className="flex items-start gap-3 p-3 rounded-xl transition-colors"
+                style={{
+                  background: "rgba(255,255,255,0.04)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                }}
+              >
                 <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                  style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                  style={{
+                    background: "var(--accent-soft)",
+                    color: "var(--accent-grad-end)",
+                    border: "1px solid var(--accent-border)",
+                  }}
                 >
-                  <item.icon size={18} />
+                  <item.icon size={15} />
                 </div>
-                <div>
-                  <div className="text-sm font-semibold">{item.title}</div>
-                  <div className="text-xs mt-0.5 leading-relaxed" style={{ color: "var(--muted)" }}>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-100">{item.title}</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
                     {item.desc}
                   </div>
                 </div>
@@ -138,203 +206,243 @@ export function LockScreen({
           </div>
         </div>
 
-        <div className="pt-6 border-t flex items-center justify-between text-xs" style={{ borderColor: "var(--border)", color: "var(--muted)" }}>
+        {/* Bottom Developer Footer */}
+        <div
+          className="relative pt-4 border-t flex items-center justify-between text-[11px] text-slate-400"
+          style={{ borderColor: "rgba(255,255,255,0.08)" }}
+        >
           <span>Built by {bootstrap.developer}</span>
           <button
             type="button"
             onClick={() => api.openExternalUrl(bootstrap.website_url)}
             className="font-semibold hover:underline cursor-pointer"
-            style={{ color: "var(--accent)" }}
+            style={{ color: "var(--accent-grad-end)" }}
           >
             mypass.konx.cc
           </button>
         </div>
       </aside>
 
-      {/* Right Auth Canvas */}
-      <main className="flex-1 flex flex-col justify-between p-8 overflow-y-auto">
-        <div className="flex justify-end">
+      {/* Right Auth Workspace */}
+      <main className="flex-1 flex flex-col justify-between p-5 sm:p-7 overflow-y-auto relative">
+        {/* Top Controls: Accent Picker + Dark/Light Toggle */}
+        <div className="flex items-center justify-between md:justify-end gap-2">
+          <div className="flex items-center gap-2 md:hidden">
+            <MyPassLogo size={28} />
+            <span className="text-sm font-bold tracking-tight">MyPass</span>
+            <span
+              className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+              style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+            >
+              v{bootstrap.app_version}
+            </span>
+          </div>
+
           <button
             type="button"
             onClick={handleToggleDark}
-            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer transition-colors"
-            style={{
-              background: "var(--surface)",
-              borderColor: "var(--border)",
-              color: "var(--text)",
-            }}
+            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl btn-ghost cursor-pointer"
           >
-            {bootstrap.config.dark_mode ? <Sun size={14} /> : <Moon size={14} />}
+            {bootstrap.config.dark_mode ? <Sun size={13} /> : <Moon size={13} />}
             {bootstrap.config.dark_mode ? "Light" : "Dark"}
           </button>
         </div>
 
-        <div className="w-full max-w-[400px] mx-auto my-auto py-6">
-          <h2 className="text-3xl font-bold tracking-tight">
-            {bootstrap.vault_exists ? "Welcome back" : "Create your vault"}
-          </h2>
-          <p className="text-sm mt-1.5" style={{ color: "var(--muted)" }}>
-            {bootstrap.vault_exists
-              ? "Enter your master password to decrypt and open your vault."
-              : "Choose a strong master password to encrypt your new vault."}
-          </p>
-
-          {/* Active Vault Card */}
-          <div
-            className="mt-6 p-3.5 rounded-xl border"
-            style={{ background: "var(--surface)", borderColor: "var(--border)" }}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold tracking-wider uppercase" style={{ color: "var(--muted)" }}>
-                Active Vault
-              </span>
-              <span
-                className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
+        {/* Centered Elevated Auth Card */}
+        <div className="w-full max-w-[410px] mx-auto my-auto py-4">
+          <div className="p-6 sm:p-7 rounded-2xl card-elevated space-y-5">
+            {/* Header */}
+            <div>
+              <div
+                className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full mb-2.5"
                 style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
               >
-                {bootstrap.vault_name}
-              </span>
+                <Lock size={11} />
+                {bootstrap.vault_exists ? "Encrypted Vault Locked" : "New Vault Setup"}
+              </div>
+              <h2 className="text-2xl font-bold tracking-tight">
+                {bootstrap.vault_exists ? "Welcome back" : "Create your vault"}
+              </h2>
+              <p className="text-xs mt-1" style={{ color: "var(--muted)" }}>
+                {bootstrap.vault_exists
+                  ? "Enter your master password or use Windows Hello to unlock."
+                  : "Choose a strong master password to encrypt your new vault."}
+              </p>
             </div>
-            <p className="text-[11px] font-mono truncate mt-1.5" style={{ color: "var(--muted)" }}>
-              {bootstrap.vault_path}
-            </p>
-            <div className="flex gap-2 mt-3">
-              <button
-                type="button"
-                onClick={() => handlePickVault(false)}
-                className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer"
-                style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
-              >
-                <FolderOpen size={13} /> Open Vault...
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePickVault(true)}
-                className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer"
-                style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
-              >
-                <Plus size={13} /> New Vault...
-              </button>
-            </div>
-          </div>
 
-          {/* Unlock Form */}
-          <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
-            <div>
-              <label className="block text-[11px] font-bold tracking-wider uppercase mb-1.5" style={{ color: "var(--muted)" }}>
-                Master Password
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type={showPw ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter master password..."
-                  autoFocus
-                  className="flex-1 px-3.5 py-2.5 rounded-xl border text-sm outline-none transition-colors"
-                  style={{
-                    background: "var(--surface)",
-                    borderColor: "var(--border)",
-                    color: "var(--text)",
-                  }}
-                />
+            {/* Compact Active Vault Selector */}
+            <div
+              className="p-3 rounded-xl border flex items-center justify-between gap-2.5"
+              style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                  style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+                >
+                  <HardDrive size={15} />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold truncate">{bootstrap.vault_name}</div>
+                  <div
+                    className="text-[10px] font-mono truncate"
+                    style={{ color: "var(--muted)" }}
+                    title={bootstrap.vault_path}
+                  >
+                    {bootstrap.vault_path}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setShowPw((s) => !s)}
-                  className="px-3 rounded-xl border cursor-pointer"
-                  style={{
-                    background: "var(--surface)",
-                    borderColor: "var(--border)",
-                    color: "var(--muted)",
-                  }}
-                  title={showPw ? "Hide" : "Show"}
+                  onClick={() => handlePickVault(false)}
+                  title="Open another vault file"
+                  className="p-1.5 rounded-lg btn-ghost cursor-pointer"
+                  style={{ color: "var(--muted)" }}
                 >
-                  {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                  <FolderOpen size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePickVault(true)}
+                  title="Create a new vault"
+                  className="p-1.5 rounded-lg btn-ghost cursor-pointer"
+                  style={{ color: "var(--muted)" }}
+                >
+                  <Plus size={14} />
                 </button>
               </div>
             </div>
 
-            {!bootstrap.vault_exists && (
+            {/* Unlock Form */}
+            <form onSubmit={handleSubmit} className="space-y-3.5">
               <div>
-                <label className="block text-[11px] font-bold tracking-wider uppercase mb-1.5" style={{ color: "var(--muted)" }}>
-                  Confirm Master Password
+                <label
+                  className="block text-[10px] font-bold tracking-wider uppercase mb-1.5"
+                  style={{ color: "var(--muted)" }}
+                >
+                  Master Password
                 </label>
-                <input
-                  type={showPw ? "text" : "password"}
-                  value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
-                  placeholder="Re-enter master password..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none"
-                  style={{
-                    background: "var(--surface)",
-                    borderColor: "var(--border)",
-                    color: "var(--text)",
-                  }}
-                />
+                <div className="flex items-center rounded-xl input-field px-3">
+                  <KeyRound size={15} className="shrink-0 mr-2" style={{ color: "var(--muted)" }} />
+                  <input
+                    type={showPw ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter master password..."
+                    autoFocus
+                    className="flex-1 py-2.5 bg-transparent text-sm outline-none min-w-0"
+                    style={{ color: "var(--text)" }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((s) => !s)}
+                    className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0 ml-1"
+                    style={{ color: "var(--muted)" }}
+                    title={showPw ? "Hide password" : "Show password"}
+                  >
+                    {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full py-3 rounded-xl text-sm font-semibold btn-primary cursor-pointer disabled:opacity-60"
-            >
-              {busy
-                ? "Unlocking..."
-                : bootstrap.vault_exists
-                  ? "Unlock Vault"
-                  : "Create & Encrypt Vault"}
-            </button>
+              {!bootstrap.vault_exists && (
+                <div>
+                  <label
+                    className="block text-[10px] font-bold tracking-wider uppercase mb-1.5"
+                    style={{ color: "var(--muted)" }}
+                  >
+                    Confirm Master Password
+                  </label>
+                  <div className="flex items-center rounded-xl input-field px-3">
+                    <KeyRound size={15} className="shrink-0 mr-2" style={{ color: "var(--muted)" }} />
+                    <input
+                      type={showPw ? "text" : "password"}
+                      value={confirm}
+                      onChange={(e) => setConfirm(e.target.value)}
+                      placeholder="Re-enter master password..."
+                      className="flex-1 py-2.5 bg-transparent text-sm outline-none min-w-0"
+                      style={{ color: "var(--text)" }}
+                    />
+                  </div>
+                </div>
+              )}
 
-            {bootstrap.vault_exists && bootstrap.passkey_enrolled && (
               <button
-                type="button"
+                type="submit"
                 disabled={busy}
-                onClick={handlePasskey}
-                className="w-full py-2.5 rounded-xl text-sm font-semibold btn-accent-soft flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                className="w-full py-2.5 rounded-xl text-sm font-semibold btn-primary flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
-                <Fingerprint size={17} />
-                Unlock with Windows Hello / Passkey
+                <span>
+                  {busy
+                    ? "Unlocking..."
+                    : bootstrap.vault_exists
+                      ? "Unlock Vault"
+                      : "Create & Encrypt Vault"}
+                </span>
+                {!busy && <ArrowRight size={15} />}
               </button>
-            )}
-          </form>
 
-          {bootstrap.config.recent_vaults.length > 1 && (
-            <div className="mt-6">
-              <div className="text-[10px] font-bold uppercase tracking-wider mb-2" style={{ color: "var(--muted)" }}>
-                Recent Vaults
+              {bootstrap.vault_exists && bootstrap.passkey_enrolled && (
+                <>
+                  <div className="flex items-center gap-3 py-0.5">
+                    <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
+                    <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                      or
+                    </span>
+                    <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handlePasskey}
+                    className="w-full py-2.5 rounded-xl text-xs font-semibold btn-accent-soft flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    <Fingerprint size={16} />
+                    Unlock with Windows Hello / Passkey
+                  </button>
+                </>
+              )}
+            </form>
+
+            {bootstrap.config.recent_vaults.length > 1 && (
+              <div className="pt-2 border-t" style={{ borderColor: "var(--border)" }}>
+                <div
+                  className="text-[10px] font-bold uppercase tracking-wider mb-2"
+                  style={{ color: "var(--muted)" }}
+                >
+                  Recent Vaults
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {bootstrap.config.recent_vaults
+                    .filter((p) => p !== bootstrap.vault_path)
+                    .map((p) => {
+                      const name = p.split(/[\\/]/).pop() ?? p;
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() =>
+                            api
+                              .switchVaultPath(p)
+                              .then(onBootstrapUpdated)
+                              .catch((err) => onNotify(String(err), true))
+                          }
+                          className="text-[11px] font-medium px-2.5 py-1 rounded-lg btn-ghost cursor-pointer"
+                          style={{ color: "var(--muted)" }}
+                        >
+                          {name}
+                        </button>
+                      );
+                    })}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {bootstrap.config.recent_vaults
-                  .filter((p) => p !== bootstrap.vault_path)
-                  .map((p) => {
-                    const name = p.split(/[\\/]/).pop() ?? p;
-                    return (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() =>
-                          api
-                            .switchVaultPath(p)
-                            .then(onBootstrapUpdated)
-                            .catch((err) => onNotify(String(err), true))
-                        }
-                        className="text-xs px-2.5 py-1 rounded-lg border cursor-pointer"
-                        style={{
-                          background: "var(--surface)",
-                          borderColor: "var(--border)",
-                          color: "var(--muted)",
-                        }}
-                      >
-                        {name}
-                      </button>
-                    );
-                  })}
-              </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
+        {/* Bottom Security Footer */}
         <div className="text-center text-[11px]" style={{ color: "var(--muted)" }}>
           Zero-knowledge local encryption • Auto-lock 5m • Clipboard auto-clear 20s
         </div>
