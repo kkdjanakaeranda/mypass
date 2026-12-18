@@ -3254,7 +3254,7 @@ dependencies = [
 
 [[package]]
 name = "mypass-core"
-version = "1.0.8"
+version = "2.0.0"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -3270,7 +3270,7 @@ dependencies = [
 
 [[package]]
 name = "mypass-gui"
-version = "1.0.8"
+version = "2.0.0"
 dependencies = [
  "arboard",
  "directories",
@@ -3285,7 +3285,7 @@ dependencies = [
 
 [[package]]
 name = "mypass-host"
-version = "1.0.8"
+version = "2.0.0"
 dependencies = [
  "directories",
  "mypass-core",
@@ -3296,7 +3296,7 @@ dependencies = [
 
 [[package]]
 name = "mypass-tauri"
-version = "1.0.8"
+version = "2.0.0"
 dependencies = [
  "arboard",
  "directories",
