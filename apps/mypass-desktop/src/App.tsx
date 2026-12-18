@@ -334,11 +334,11 @@ export default function App() {
       <div className="flex-1 flex min-h-0">
         {/* Left Slim Icon Rail */}
         <nav
-          className="w-[86px] shrink-0 border-r flex flex-col items-center py-3 px-2 gap-1 overflow-y-auto"
+          className="w-[74px] shrink-0 border-r flex flex-col items-center py-2.5 px-1.5 gap-0.5 overflow-y-auto"
           style={{ background: "var(--rail)", borderColor: "var(--border)" }}
         >
-          <div className="mb-2">
-            <MyPassLogo size={36} />
+          <div className="mb-1.5">
+            <MyPassLogo size={30} />
           </div>
 
           {navItems.map((item) => {
@@ -351,13 +351,13 @@ export default function App() {
                   setTab(item.id);
                   if (item.id === "trash") setSelectedId(null);
                 }}
-                className="relative w-full py-2 px-1 rounded-xl flex flex-col items-center gap-1 text-[10px] font-semibold cursor-pointer transition-colors"
+                className="relative w-full py-1.5 px-1 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-semibold cursor-pointer transition-colors"
                 style={{
                   background: active ? "var(--accent-soft)" : "transparent",
                   color: active ? "var(--accent)" : "var(--muted)",
                 }}
               >
-                <item.icon size={17} />
+                <item.icon size={15} />
                 <span>{item.label}</span>
                 {item.badge !== undefined && (
                   <span
@@ -384,13 +384,13 @@ export default function App() {
                   setTab(item.id);
                   setSelectedId(null);
                 }}
-                className="w-full py-2 px-1 rounded-xl flex flex-col items-center gap-1 text-[10px] font-semibold cursor-pointer transition-colors"
+                className="w-full py-1.5 px-1 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-semibold cursor-pointer transition-colors"
                 style={{
                   background: active ? "var(--accent-soft)" : "transparent",
                   color: active ? "var(--accent)" : "var(--muted)",
                 }}
               >
-                <item.icon size={17} />
+                <item.icon size={15} />
                 <span>{item.label}</span>
               </button>
             );
@@ -400,7 +400,7 @@ export default function App() {
         {/* Main Workspace Column */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {/* Top Bar */}
-          <div className="px-6 py-3.5 flex items-center gap-3 shrink-0">
+          <div className="px-5 py-2.5 flex items-center gap-2.5 shrink-0">
             <div
               className="flex-1 max-w-[340px] flex items-center gap-2 px-3.5 py-2 rounded-xl border"
               style={{ background: "var(--surface)", borderColor: "var(--border)" }}
