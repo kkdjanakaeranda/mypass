@@ -1,0 +1,1334 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  Briefcase,
+  Check,
+  Copy,
+  CreditCard,
+  FileText,
+  FolderOpen,
+  KeyRound,
+  LayoutGrid,
+  Lock,
+  Moon,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Settings,
+  Shield,
+  ShieldCheck,
+  Star,
+  Sun,
+  Trash2,
+  User,
+  X,
+} from "lucide-react";
+import { api } from "./api";
+import { detectBrand, displayDomain, formatDate, groupEntriesBySite } from "./brands";
+import { DetailDrawer } from "./components/DetailDrawer";
+import { EntryFormModal } from "./components/EntryFormModal";
+import { LockScreen } from "./components/LockScreen";
+import { MyPassLogo } from "./components/MyPassLogo";
+import { SettingsView } from "./components/SettingsView";
+import { Titlebar } from "./components/Titlebar";
+import type {
+  BootstrapState,
+  Category,
+  EntryDto,
+  GeneratedPasswordDto,
+  GeneratorInput,
+  SidebarTab,
+  SortOrder,
+  VaultSnapshot,
+} from "./types";
+
+const AUTO_LOCK_SECONDS = 300;
+const CLIPBOARD_CLEAR_SECONDS = 20;
+
+export default function App() {
+  const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null);
+  const [snapshot, setSnapshot] = useState<VaultSnapshot | null>(null);
+  const [tab, setTab] = useState<SidebarTab>("dashboard");
+  const [search, setSearch] = useState("");
+  const [sortOrder, setSortOrder] = useState<SortOrder>("alpha");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [formModal, setFormModal] = useState<{ open: boolean; editing: EntryDto | null; defaultCategory: Category }>({
+    open: false,
+    editing: null,
+    defaultCategory: "Login",
+  });
+  const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(null);
+  const [idleSeconds, setIdleSeconds] = useState(0);
+  const [clipboardTimer, setClipboardTimer] = useState(0);
+  const [showExtGuide, setShowExtGuide] = useState(false);
+  const [guideExtId, setGuideExtId] = useState("");
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
+
+  // Generator state
+  const [genCfg, setGenCfg] = useState<GeneratorInput>({
+    length: 20,
+    uppercase: true,
+    lowercase: true,
+    digits: true,
+    symbols: true,
+    exclude_ambiguous: true,
+  });
+  const [genResult, setGenResult] = useState<GeneratedPasswordDto | null>(null);
+
+  const notify = useCallback((msg: string, isError = false) => {
+    setToast({ msg, isError });
+  }, []);
+
+  // Auto-hide toast after 4s
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Initial load
+  useEffect(() => {
+    api
+      .getBootstrap()
+      .then((b) => {
+        setBootstrap(b);
+        if (b.unlocked) {
+          api.getSnapshot().then(setSnapshot).catch(() => {});
+        }
+      })
+      .catch((err) => notify(String(err), true));
+  }, [notify]);
+
+  // Sync CSS theme variables to <html>
+  useEffect(() => {
+    if (!bootstrap) return;
+    document.documentElement.setAttribute("data-accent", bootstrap.config.accent);
+    document.documentElement.setAttribute("data-dark", bootstrap.config.dark_mode ? "true" : "false");
+  }, [bootstrap]);
+
+  // Auto-lock & clipboard auto-clear 1s tick (only when unlocked)
+  const handleLock = useCallback(async () => {
+    try {
+      const b = await api.lockVault();
+      setSnapshot(null);
+      setSelectedId(null);
+      setBootstrap(b);
+      setIdleSeconds(0);
+    } catch (err) {
+      notify(String(err), true);
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    const resetIdle = () => setIdleSeconds(0);
+    window.addEventListener("mousemove", resetIdle);
+    window.addEventListener("keydown", resetIdle);
+    window.addEventListener("mousedown", resetIdle);
+    return () => {
+      window.removeEventListener("mousemove", resetIdle);
+      window.removeEventListener("keydown", resetIdle);
+      window.removeEventListener("mousedown", resetIdle);
+    };
+  }, [snapshot]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    const interval = setInterval(() => {
+      setIdleSeconds((prev) => {
+        if (prev + 1 >= AUTO_LOCK_SECONDS) {
+          void handleLock();
+          notify("Vault auto-locked due to inactivity.");
+          return 0;
+        }
+        return prev + 1;
+      });
+      setClipboardTimer((prev) => {
+        if (prev === 1) {
+          void api.clearClipboardIfMatches().then((cleared) => {
+            if (cleared) notify("Clipboard cleared.");
+          });
+          return 0;
+        }
+        return prev > 1 ? prev - 1 : 0;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [snapshot, handleLock, notify]);
+
+  // Refresh generator when entering generator tab or changing config
+  useEffect(() => {
+    if (tab !== "generator") return;
+    api.generatePassword(genCfg).then(setGenResult).catch(() => {});
+  }, [tab, genCfg]);
+
+  const handleUnlocked = (snap: VaultSnapshot) => {
+    setSnapshot(snap);
+    setBootstrap(snap.bootstrap);
+    setIdleSeconds(0);
+    setTab("dashboard");
+    setShowExtGuide(
+      !snap.bootstrap.bridge_status.configured && !snap.bootstrap.config.dismiss_extension_guide
+    );
+  };
+
+  const handleSnapshot = (snap: VaultSnapshot) => {
+    setSnapshot(snap);
+    setBootstrap(snap.bootstrap);
+  };
+
+  const handleCopy = async (label: string, value: string, isSecret: boolean, entryId?: string) => {
+    try {
+      const updated = await api.copyToClipboard(value, isSecret, entryId);
+      if (updated) handleSnapshot(updated);
+      if (isSecret) {
+        setClipboardTimer(CLIPBOARD_CLEAR_SECONDS);
+        notify(`${label} copied — clipboard clears in ${CLIPBOARD_CLEAR_SECONDS}s.`);
+      } else {
+        notify(`${label} copied to clipboard.`);
+      }
+    } catch (err) {
+      notify(String(err), true);
+    }
+  };
+
+  const handleReload = async () => {
+    try {
+      const snap = await api.reloadVault();
+      handleSnapshot(snap);
+      if (selectedId && !snap.entries.some((e) => e.id === selectedId)) {
+        setSelectedId(null);
+      }
+      notify("Vault refreshed from disk.");
+    } catch (err) {
+      notify(String(err), true);
+    }
+  };
+
+  const handleToggleDark = async () => {
+    if (!bootstrap) return;
+    try {
+      const next = await api.updatePreferences({ dark_mode: !bootstrap.config.dark_mode });
+      setBootstrap(next);
+    } catch (err) {
+      notify(String(err), true);
+    }
+  };
+
+  const handleConnectGuide = async () => {
+    try {
+      await api.connectBrowserBridge(guideExtId);
+      const next = await api.getBootstrap();
+      setBootstrap(next);
+      setShowExtGuide(false);
+      notify("Browser autofill connected! Reload MyPass in chrome://extensions.");
+    } catch (err) {
+      notify(String(err), true);
+    }
+  };
+
+  const filteredEntries = useMemo(() => {
+    if (!snapshot) return [];
+    const q = search.trim().toLowerCase();
+    return snapshot.entries.filter((e) => {
+      if (tab === "favorites" && !e.favorite) return false;
+      if (
+        (tab === "Login" || tab === "Notes" || tab === "Finance" || tab === "Work" || tab === "Personal") &&
+        e.category !== tab
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        e.title.toLowerCase().includes(q) ||
+        e.username.toLowerCase().includes(q) ||
+        (e.url ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [snapshot, tab, search]);
+
+  const groupedCards = useMemo(
+    () => groupEntriesBySite(filteredEntries, sortOrder),
+    [filteredEntries, sortOrder]
+  );
+
+  const selectedEntry = useMemo(
+    () => snapshot?.entries.find((e) => e.id === selectedId) ?? null,
+    [snapshot, selectedId]
+  );
+
+  if (!bootstrap) {
+    return (
+      <div className="h-screen w-screen flex flex-col">
+        <Titlebar title="MyPass" />
+        <div className="flex-1 flex items-center justify-center text-sm" style={{ color: "var(--muted)" }}>
+          Loading MyPass...
+        </div>
+      </div>
+    );
+  }
+
+  const titlebarText = snapshot
+    ? `MyPass — ${bootstrap.vault_name}`
+    : `MyPass — Locked (${bootstrap.vault_name})`;
+
+  if (!snapshot) {
+    return (
+      <div className="h-screen w-screen flex flex-col overflow-hidden">
+        <Titlebar title={titlebarText} />
+        {toast && (
+          <div
+            className={`px-4 py-2 text-xs font-semibold text-center ${
+              toast.isError ? "bg-red-500 text-white" : "bg-emerald-500 text-white"
+            }`}
+          >
+            {toast.msg}
+          </div>
+        )}
+        <LockScreen
+          bootstrap={bootstrap}
+          onUnlocked={handleUnlocked}
+          onBootstrapUpdated={setBootstrap}
+          onNotify={notify}
+        />
+      </div>
+    );
+  }
+
+  const remainingLock = Math.max(0, AUTO_LOCK_SECONDS - idleSeconds);
+  const lockMins = Math.floor(remainingLock / 60);
+  const lockSecs = remainingLock % 60;
+  const sortLabel =
+    sortOrder === "alpha"
+      ? "Sort: Name (A–Z)"
+      : sortOrder === "updated"
+        ? "Sort: Recently Updated"
+        : "Sort: Recently Used";
+  const cycleSort = () =>
+    setSortOrder((s) => (s === "alpha" ? "updated" : s === "updated" ? "used" : "alpha"));
+
+  const navItems: Array<{ id: SidebarTab; label: string; icon: typeof LayoutGrid; badge?: number }> = [
+    { id: "dashboard", label: "Dashboard", icon: LayoutGrid },
+    { id: "Login", label: "Passwords", icon: Shield },
+    { id: "Notes", label: "Notes", icon: FileText },
+    { id: "favorites", label: "Favorites", icon: Star },
+    { id: "Finance", label: "Finance", icon: CreditCard },
+    { id: "Work", label: "Work", icon: Briefcase },
+    { id: "Personal", label: "Personal", icon: User },
+    { id: "trash", label: "Trash", icon: Trash2, badge: snapshot.trashed.length || undefined },
+  ];
+
+  const bottomItems: Array<{ id: SidebarTab; label: string; icon: typeof KeyRound }> = [
+    { id: "generator", label: "Generator", icon: KeyRound },
+    { id: "audit", label: "Audit", icon: ShieldCheck },
+    { id: "settings", label: "Settings", icon: Settings },
+  ];
+
+  const showDashboardHome = tab === "dashboard" && !search.trim();
+
+  return (
+    <div className="h-screen w-screen flex flex-col overflow-hidden" style={{ background: "var(--canvas)" }}>
+      <Titlebar title={titlebarText} />
+
+      <div className="flex-1 flex min-h-0">
+        {/* Left Slim Icon Rail */}
+        <nav
+          className="w-[86px] shrink-0 border-r flex flex-col items-center py-3 px-2 gap-1 overflow-y-auto"
+          style={{ background: "var(--rail)", borderColor: "var(--border)" }}
+        >
+          <div className="mb-2">
+            <MyPassLogo size={36} />
+          </div>
+
+          {navItems.map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setTab(item.id);
+                  if (item.id === "trash") setSelectedId(null);
+                }}
+                className="relative w-full py-2 px-1 rounded-xl flex flex-col items-center gap-1 text-[10px] font-semibold cursor-pointer transition-colors"
+                style={{
+                  background: active ? "var(--accent-soft)" : "transparent",
+                  color: active ? "var(--accent)" : "var(--muted)",
+                }}
+              >
+                <item.icon size={17} />
+                <span>{item.label}</span>
+                {item.badge !== undefined && (
+                  <span
+                    className="absolute top-1 right-1.5 text-[9px] font-bold px-1.5 rounded-full text-white"
+                    style={{ background: "var(--accent)" }}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          <div className="flex-1" />
+          <div className="w-full h-px my-1" style={{ background: "var(--border)" }} />
+
+          {bottomItems.map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setTab(item.id);
+                  setSelectedId(null);
+                }}
+                className="w-full py-2 px-1 rounded-xl flex flex-col items-center gap-1 text-[10px] font-semibold cursor-pointer transition-colors"
+                style={{
+                  background: active ? "var(--accent-soft)" : "transparent",
+                  color: active ? "var(--accent)" : "var(--muted)",
+                }}
+              >
+                <item.icon size={17} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Main Workspace Column */}
+        <div className="flex-1 flex flex-col min-w-0 min-h-0">
+          {/* Top Bar */}
+          <div className="px-6 py-3.5 flex items-center gap-3 shrink-0">
+            <div
+              className="flex-1 max-w-[340px] flex items-center gap-2 px-3.5 py-2 rounded-xl border"
+              style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+            >
+              <Search size={15} style={{ color: "var(--muted)" }} />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  if (tab === "generator" || tab === "audit" || tab === "settings") {
+                    setTab("dashboard");
+                  }
+                }}
+                placeholder="Search my vault..."
+                className="flex-1 bg-transparent text-xs outline-none"
+                style={{ color: "var(--text)" }}
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="cursor-pointer"
+                  style={{ color: "var(--muted)" }}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+
+            <div className="flex-1" />
+
+            {clipboardTimer > 0 && (
+              <span
+                className="text-[11px] font-semibold px-2.5 py-1.5 rounded-full"
+                style={{
+                  background: "var(--accent-soft)",
+                  color: "var(--accent)",
+                  border: "1px solid var(--accent-border)",
+                }}
+              >
+                Clipboard {clipboardTimer}s
+              </span>
+            )}
+
+            <span
+              className="text-[11px] font-semibold px-2.5 py-1.5 rounded-full hidden lg:inline-block"
+              style={{
+                background: remainingLock <= 30 ? "rgba(239,68,68,0.14)" : "var(--surface)",
+                color: remainingLock <= 30 ? "#ef4444" : "var(--muted)",
+                border: "1px solid var(--border)",
+              }}
+            >
+              Auto-lock {lockMins}:{lockSecs.toString().padStart(2, "0")}
+            </span>
+
+            <button
+              type="button"
+              onClick={() =>
+                setFormModal({
+                  open: true,
+                  editing: null,
+                  defaultCategory: tab === "Notes" ? "Notes" : "Login",
+                })
+              }
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold btn-primary cursor-pointer"
+            >
+              <Plus size={14} /> {tab === "Notes" ? "Add Note" : "Add Item"}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleReload}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer"
+              style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+              title="Reload vault from disk"
+            >
+              <RefreshCw size={13} /> Refresh
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleDark}
+              className="p-2 rounded-xl border cursor-pointer"
+              style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+              title="Toggle Dark / Light theme"
+            >
+              {bootstrap.config.dark_mode ? <Sun size={15} /> : <Moon size={15} />}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLock}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold btn-accent-soft cursor-pointer"
+            >
+              <Lock size={13} /> Lock
+            </button>
+          </div>
+
+          {/* Toast Bar */}
+          {toast && (
+            <div className="px-6 pb-2">
+              <div
+                className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center justify-between"
+                style={{
+                  background: toast.isError ? "rgba(239,68,68,0.12)" : "var(--accent-soft)",
+                  color: toast.isError ? "#ef4444" : "var(--accent)",
+                  border: `1px solid ${toast.isError ? "rgba(239,68,68,0.3)" : "var(--accent-border)"}`,
+                }}
+              >
+                <span>{toast.msg}</span>
+                <button type="button" onClick={() => setToast(null)} className="cursor-pointer">
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Content + Optional Slide-in Detail Drawer */}
+          <div className="flex-1 flex min-h-0 overflow-hidden">
+            <main className="flex-1 overflow-y-auto px-6 pb-8 space-y-5">
+              {/* Interactive Browser Extension Setup Guide Banner */}
+              {showExtGuide && !bootstrap.bridge_status.configured && tab !== "settings" && (
+                <div
+                  className="p-5 rounded-2xl border space-y-3"
+                  style={{
+                    background: "var(--accent-soft)",
+                    borderColor: "var(--accent-border)",
+                  }}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold">
+                        Set Up Chrome / Edge Autofill Extension (3 Quick Steps)
+                      </h3>
+                      <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
+                        Autofill and save website passwords directly from your local encrypted vault.
+                      </p>
+                    </div>
+                    <div className="flex gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setShowExtGuide(false)}
+                        className="text-xs font-semibold px-2.5 py-1 rounded-lg border cursor-pointer"
+                        style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                      >
+                        Maybe Later
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setShowExtGuide(false);
+                          const next = await api.updatePreferences({
+                            dismiss_extension_guide: true,
+                          });
+                          setBootstrap(next);
+                        }}
+                        className="text-xs font-semibold px-2.5 py-1 rounded-lg cursor-pointer"
+                        style={{ color: "var(--muted)" }}
+                      >
+                        Don&apos;t Show Again
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="text-xs space-y-2">
+                    <div>
+                      1. Open <code className="font-mono font-semibold">chrome://extensions</code> (or{" "}
+                      <code className="font-mono font-semibold">edge://extensions</code>) and turn ON{" "}
+                      <strong>Developer mode</strong>.
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span>2. Click <strong>Load unpacked</strong> and select:</span>
+                      <code className="text-[11px] font-mono px-2 py-0.5 rounded bg-black/5 dark:bg-white/10">
+                        {bootstrap.bridge_status.extension_dir ?? "extensions\\mypass-browser"}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy(
+                            "Extension path",
+                            bootstrap.bridge_status.extension_dir ?? "extensions\\mypass-browser",
+                            false
+                          )
+                        }
+                        className="px-2 py-1 rounded-md text-[11px] font-semibold border cursor-pointer flex items-center gap-1"
+                        style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                      >
+                        <Copy size={11} /> Copy Path
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          api.openExtensionFolder().catch((e) => notify(String(e), true))
+                        }
+                        className="px-2 py-1 rounded-md text-[11px] font-semibold border cursor-pointer flex items-center gap-1"
+                        style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                      >
+                        <FolderOpen size={11} /> Open Folder
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={guideExtId}
+                        onChange={(e) => setGuideExtId(e.target.value)}
+                        placeholder="3. Paste 32-letter Extension ID here..."
+                        className="flex-1 px-3 py-2 rounded-xl border text-xs font-mono outline-none"
+                        style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleConnectGuide}
+                        className="px-4 py-2 rounded-xl text-xs font-semibold btn-primary cursor-pointer"
+                      >
+                        Connect Browser
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Settings View */}
+              {tab === "settings" && (
+                <SettingsView
+                  bootstrap={bootstrap}
+                  onBootstrapUpdated={setBootstrap}
+                  onSnapshot={handleSnapshot}
+                  onCopy={(lbl, val, sec) => void handleCopy(lbl, val, sec)}
+                  onNotify={notify}
+                  onShowExtensionGuide={() => {
+                    setShowExtGuide(true);
+                    setTab("dashboard");
+                  }}
+                />
+              )}
+
+              {/* Password Generator View */}
+              {tab === "generator" && (
+                <section
+                  className="max-w-[580px] p-6 rounded-2xl border space-y-4"
+                  style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                >
+                  <div>
+                    <h2 className="text-lg font-bold">Password Generator</h2>
+                    <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
+                      Cryptographically secure CSPRNG passwords powered by mypass-core.
+                    </p>
+                  </div>
+
+                  <div
+                    className="p-4 rounded-xl border font-mono text-lg break-all select-text flex items-center justify-between gap-3"
+                    style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+                  >
+                    <span>{genResult?.password ?? "..."}</span>
+                    {genResult && (
+                      <span
+                        className="text-[11px] font-sans font-bold px-2.5 py-1 rounded-full shrink-0"
+                        style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+                      >
+                        {genResult.strength}
+                      </span>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-xs font-semibold mb-1.5">
+                      <span>Length</span>
+                      <span style={{ color: "var(--accent)" }}>{genCfg.length} characters</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={8}
+                      max={64}
+                      value={genCfg.length}
+                      onChange={(e) => setGenCfg((c) => ({ ...c, length: Number(e.target.value) }))}
+                      className="w-full accent-[var(--accent)]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                    {(
+                      [
+                        ["uppercase", "Uppercase (A–Z)"],
+                        ["lowercase", "Lowercase (a–z)"],
+                        ["digits", "Digits (0–9)"],
+                        ["symbols", "Symbols (!@#$...)"],
+                        ["exclude_ambiguous", "Exclude ambiguous (0, O, l, 1)"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label
+                        key={key}
+                        className="flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer"
+                        style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={genCfg[key]}
+                          onChange={(e) => setGenCfg((c) => ({ ...c, [key]: e.target.checked }))}
+                          className="accent-[var(--accent)]"
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => api.generatePassword(genCfg).then(setGenResult).catch(() => {})}
+                      className="px-4 py-2.5 rounded-xl text-xs font-semibold border cursor-pointer"
+                      style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+                    >
+                      Regenerate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        genResult && void handleCopy("Generated password", genResult.password, true)
+                      }
+                      className="px-5 py-2.5 rounded-xl text-xs font-semibold btn-primary flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Copy size={14} /> Copy Password
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              {/* Security Audit View */}
+              {tab === "audit" && (
+                <section
+                  className="p-6 rounded-2xl border space-y-5"
+                  style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                >
+                  <div className="flex items-center gap-4">
+                    <HealthRing score={snapshot.audit.health_score} size={64} />
+                    <div>
+                      <h2 className="text-lg font-bold">
+                        Security Health Score: {snapshot.audit.health_score} / 100
+                      </h2>
+                      <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
+                        {snapshot.audit.weak_ids.length} weak/fair password(s) •{" "}
+                        {snapshot.audit.reused_groups.length} reused password group(s)
+                      </p>
+                    </div>
+                  </div>
+
+                  {snapshot.audit.weak_ids.length > 0 && (
+                    <div className="space-y-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500">
+                        Weak or Fair Passwords
+                      </h3>
+                      {snapshot.audit.weak_ids.map((id) => {
+                        const e = snapshot.entries.find((x) => x.id === id);
+                        if (!e) return null;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedId(e.id);
+                              setTab("Login");
+                            }}
+                            className="w-full p-3 rounded-xl border flex items-center justify-between text-left cursor-pointer hover:border-[var(--accent)]"
+                            style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+                          >
+                            <div>
+                              <div className="text-sm font-semibold">{e.title}</div>
+                              <div className="text-xs" style={{ color: "var(--muted)" }}>
+                                {e.username}
+                              </div>
+                            </div>
+                            <span className="text-xs font-bold text-red-500">{e.strength}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {snapshot.audit.weak_ids.length === 0 &&
+                    snapshot.audit.reused_groups.length === 0 && (
+                      <div className="p-6 rounded-xl text-center text-sm font-semibold text-emerald-500 bg-emerald-500/10">
+                        <Check size={20} className="inline mr-1.5" /> All your passwords are strong and unique!
+                      </div>
+                    )}
+                </section>
+              )}
+
+              {/* 30-Day Recycle Bin View */}
+              {tab === "trash" && (
+                <section
+                  className="p-6 rounded-2xl border space-y-4"
+                  style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2.5">
+                        <h2 className="text-lg font-bold">Recycle Bin</h2>
+                        <span
+                          className="text-xs font-semibold px-2.5 py-0.5 rounded-full"
+                          style={{ background: "var(--surface-alt)", color: "var(--muted)" }}
+                        >
+                          {snapshot.trashed.length}
+                        </span>
+                      </div>
+                      <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
+                        Deleted items stay in the Recycle Bin for {bootstrap.trash_retention_days}{" "}
+                        days before being permanently erased.
+                      </p>
+                    </div>
+
+                    {snapshot.trashed.length > 0 &&
+                      (confirmEmptyTrash ? (
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmEmptyTrash(false)}
+                            className="px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer"
+                            style={{ borderColor: "var(--border)" }}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const res = await api.emptyTrash();
+                                handleSnapshot(res.snapshot);
+                                setConfirmEmptyTrash(false);
+                                notify(`Permanently erased ${res.erased} item(s).`);
+                              } catch (err) {
+                                notify(String(err), true);
+                              }
+                            }}
+                            className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-red-500 text-white cursor-pointer"
+                          >
+                            Confirm Empty Trash
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmEmptyTrash(true)}
+                          className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-red-500/10 text-red-500 border border-red-500/25 hover:bg-red-500/20 cursor-pointer"
+                        >
+                          Empty Trash
+                        </button>
+                      ))}
+                  </div>
+
+                  {snapshot.trashed.length === 0 ? (
+                    <div className="py-14 text-center">
+                      <Trash2 size={32} className="mx-auto mb-2 opacity-40" />
+                      <div className="text-sm font-bold">Recycle Bin is empty</div>
+                      <p className="text-xs mt-1" style={{ color: "var(--muted)" }}>
+                        Deleted credentials and notes will appear here for 30 days so you can restore them anytime.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {snapshot.trashed.map((item) => {
+                        const days = item.days_remaining_in_trash ?? 0;
+                        return (
+                          <div
+                            key={item.id}
+                            className="p-3.5 rounded-xl border flex items-center justify-between gap-3"
+                            style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold truncate">{item.title}</div>
+                              <div className="text-xs truncate" style={{ color: "var(--muted)" }}>
+                                {item.username ? `${item.username} • ` : ""}
+                                Deleted {formatDate(item.deleted_at ?? 0)}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span
+                                className="text-[11px] font-semibold px-2.5 py-1 rounded-full"
+                                style={{
+                                  background: days <= 5 ? "rgba(239,68,68,0.14)" : "var(--surface)",
+                                  color: days <= 5 ? "#ef4444" : "var(--muted)",
+                                }}
+                              >
+                                {days === 0 ? "Deletes today" : `${days}d left`}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const snap = await api.restoreFromTrash(item.id);
+                                  handleSnapshot(snap);
+                                  notify("Entry restored to vault.");
+                                }}
+                                className="px-3 py-1.5 rounded-lg text-xs font-semibold btn-primary flex items-center gap-1 cursor-pointer"
+                              >
+                                <RotateCcw size={12} /> Restore
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const snap = await api.permanentDelete(item.id);
+                                  handleSnapshot(snap);
+                                  notify("Entry permanently deleted.");
+                                }}
+                                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-500/10 text-red-500 border border-red-500/25 cursor-pointer"
+                              >
+                                Delete Forever
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Dashboard Home Overview */}
+              {showDashboardHome && (
+                <div className="space-y-5">
+                  {/* 4 KPI Cards */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <button
+                      type="button"
+                      onClick={() => setTab("audit")}
+                      className="p-4 rounded-2xl border flex items-center gap-3.5 text-left cursor-pointer hover:border-[var(--accent)] transition-colors"
+                      style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                    >
+                      <HealthRing score={snapshot.audit.health_score} size={50} />
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                          Security Score
+                        </div>
+                        <div className="text-xl font-bold" style={{ color: "var(--accent)" }}>
+                          {snapshot.audit.health_score} / 100
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setTab("Login")}
+                      className="p-4 rounded-2xl border text-left cursor-pointer hover:border-[var(--accent)] transition-colors"
+                      style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                    >
+                      <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                        Saved Logins
+                      </div>
+                      <div className="text-2xl font-bold mt-1">
+                        {snapshot.entries.filter((e) => e.category !== "Notes").length}
+                      </div>
+                      <div className="text-[11px]" style={{ color: "var(--muted)" }}>
+                        Encrypted credentials
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setTab("Notes")}
+                      className="p-4 rounded-2xl border text-left cursor-pointer hover:border-[var(--accent)] transition-colors"
+                      style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                    >
+                      <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                        Secure Notes
+                      </div>
+                      <div className="text-2xl font-bold mt-1">
+                        {snapshot.entries.filter((e) => e.category === "Notes").length}
+                      </div>
+                      <div className="text-[11px]" style={{ color: "var(--muted)" }}>
+                        Private encrypted notes
+                      </div>
+                    </button>
+
+                    <div
+                      className="p-4 rounded-2xl border"
+                      style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                    >
+                      <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                        2FA Protected
+                      </div>
+                      <div className="text-2xl font-bold mt-1" style={{ color: "var(--accent)" }}>
+                        {snapshot.entries.filter((e) => e.has_totp).length}
+                      </div>
+                      <div className="text-[11px]" style={{ color: "var(--muted)" }}>
+                        Live TOTP tokens
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Security Attention Banner */}
+                  {(snapshot.audit.weak_ids.length > 0 || snapshot.audit.reused_groups.length > 0) && (
+                    <div
+                      className="px-4 py-3 rounded-2xl border flex items-center justify-between gap-3"
+                      style={{ background: "var(--accent-soft)", borderColor: "var(--accent-border)" }}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <AlertTriangle size={17} style={{ color: "var(--accent)" }} />
+                        <div className="text-xs">
+                          <strong style={{ color: "var(--accent)" }}>Security Attention Needed:</strong>{" "}
+                          <span style={{ color: "var(--muted)" }}>
+                            {snapshot.audit.weak_ids.length} weak/fair and{" "}
+                            {snapshot.audit.reused_groups.length} reused password group(s).
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setTab("audit")}
+                        className="text-xs font-semibold px-3 py-1.5 rounded-lg btn-accent-soft cursor-pointer shrink-0"
+                      >
+                        Review Audit
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Recently Updated */}
+                  <section
+                    className="p-5 rounded-2xl border space-y-4"
+                    style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                  >
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold">Recently Updated</h3>
+                      <button
+                        type="button"
+                        onClick={() => setTab("Login")}
+                        className="text-xs font-semibold cursor-pointer hover:underline"
+                        style={{ color: "var(--accent)" }}
+                      >
+                        View Passwords &gt;
+                      </button>
+                    </div>
+
+                    {snapshot.entries.length === 0 ? (
+                      <div className="py-12 text-center space-y-2">
+                        <MyPassLogo size={44} />
+                        <div className="text-sm font-bold pt-2">Your vault is empty</div>
+                        <p className="text-xs" style={{ color: "var(--muted)" }}>
+                          Add your first encrypted password or import from Google Chrome CSV in Settings.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        {[...snapshot.entries]
+                          .sort((a, b) => b.updated_at - a.updated_at)
+                          .slice(0, 6)
+                          .map((entry) => (
+                            <EntryCard
+                              key={entry.id}
+                              group={[entry]}
+                              selectedId={selectedId}
+                              onSelect={setSelectedId}
+                              onQuickCopy={(e) => void handleCopy("Password", e.password, true, e.id)}
+                            />
+                          ))}
+                      </div>
+                    )}
+                  </section>
+                </div>
+              )}
+
+              {/* Filtered / Grouped Card Grid */}
+              {!showDashboardHome &&
+                tab !== "settings" &&
+                tab !== "generator" &&
+                tab !== "audit" &&
+                tab !== "trash" && (
+                  <section
+                    className="p-5 rounded-2xl border space-y-4"
+                    style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <h2 className="text-base font-bold">
+                          {search.trim()
+                            ? `Search results`
+                            : tab === "Login"
+                              ? "Passwords"
+                              : tab === "favorites"
+                                ? "Favorites"
+                                : tab}
+                        </h2>
+                        <span
+                          className="text-xs font-semibold px-2.5 py-0.5 rounded-full"
+                          style={{ background: "var(--surface-alt)", color: "var(--muted)" }}
+                        >
+                          {filteredEntries.length}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={cycleSort}
+                        className="text-xs font-semibold px-3 py-1.5 rounded-xl border cursor-pointer"
+                        style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+                      >
+                        {sortLabel}
+                      </button>
+                    </div>
+
+                    {groupedCards.length === 0 ? (
+                      <div className="py-12 text-center text-sm" style={{ color: "var(--muted)" }}>
+                        No items match this view.
+                      </div>
+                    ) : (
+                      <div
+                        className={`grid gap-3.5 ${
+                          selectedEntry
+                            ? "grid-cols-1 lg:grid-cols-2"
+                            : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
+                        }`}
+                      >
+                        {groupedCards.map((group) => (
+                          <EntryCard
+                            key={group.map((g) => g.id).join("-")}
+                            group={group}
+                            selectedId={selectedId}
+                            onSelect={setSelectedId}
+                            onQuickCopy={(e) => void handleCopy("Password", e.password, true, e.id)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+            </main>
+
+            {selectedEntry && (
+              <DetailDrawer
+                entry={selectedEntry}
+                onClose={() => setSelectedId(null)}
+                onEdit={(entry) =>
+                  setFormModal({
+                    open: true,
+                    editing: entry,
+                    defaultCategory: (entry.category as Category) ?? "Login",
+                  })
+                }
+                onSnapshot={handleSnapshot}
+                onCopy={(lbl, val, sec, id) => void handleCopy(lbl, val, sec, id)}
+                onNotify={notify}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+
+      {formModal.open && (
+        <EntryFormModal
+          editing={formModal.editing}
+          defaultCategory={formModal.defaultCategory}
+          onClose={() => setFormModal({ open: false, editing: null, defaultCategory: "Login" })}
+          onSaved={(snap) => {
+            handleSnapshot(snap);
+            setFormModal({ open: false, editing: null, defaultCategory: "Login" });
+          }}
+          onNotify={notify}
+        />
+      )}
+    </div>
+  );
+}
+
+function HealthRing({ score, size }: { score: number; size: number }) {
+  const clamped = Math.min(100, Math.max(0, score));
+  const circ = 2 * Math.PI * 18;
+  const filled = (circ * clamped) / 100;
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" className="shrink-0">
+      <circle cx="24" cy="24" r="18" fill="none" stroke="var(--border)" strokeWidth="4.5" />
+      <circle
+        cx="24"
+        cy="24"
+        r="18"
+        fill="none"
+        stroke="var(--accent)"
+        strokeWidth="4.5"
+        strokeLinecap="round"
+        strokeDasharray={`${filled} ${circ - filled}`}
+        transform="rotate(-90 24 24)"
+        className="transition-all duration-500"
+      />
+    </svg>
+  );
+}
+
+function EntryCard({
+  group,
+  selectedId,
+  onSelect,
+  onQuickCopy,
+}: {
+  group: EntryDto[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onQuickCopy: (entry: EntryDto) => void;
+}) {
+  const first = group[0];
+  if (!first) return null;
+
+  // Secure Note Card
+  if (group.length === 1 && first.category === "Notes") {
+    const selected = selectedId === first.id;
+    return (
+      <button
+        type="button"
+        onClick={() => onSelect(first.id)}
+        className="p-4 rounded-2xl border text-left flex flex-col justify-between gap-2 cursor-pointer transition-all hover:shadow-sm"
+        style={{
+          background: "var(--surface-alt)",
+          borderColor: selected ? "var(--accent)" : "var(--border)",
+        }}
+      >
+        <div>
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              Secure Note
+            </span>
+            {first.favorite && <Star size={13} className="text-amber-500" fill="currentColor" />}
+          </div>
+          <div className="text-sm font-bold mt-2 truncate">{first.title}</div>
+          <p className="text-xs mt-1 line-clamp-2" style={{ color: "var(--muted)" }}>
+            {first.notes ?? "No note content yet."}
+          </p>
+        </div>
+        <div className="text-[10px]" style={{ color: "var(--muted)" }}>
+          {first.last_used_at
+            ? `Last used ${formatDate(first.last_used_at)}`
+            : `Updated ${formatDate(first.updated_at)}`}
+        </div>
+      </button>
+    );
+  }
+
+  const brand = detectBrand(first.title, first.url);
+  const stripColor = brand?.color ?? "var(--accent)";
+  const anySelected = group.some((e) => e.id === selectedId);
+
+  return (
+    <div
+      className="rounded-2xl border overflow-hidden flex flex-col transition-all hover:shadow-sm"
+      style={{
+        background: "var(--surface-alt)",
+        borderColor: anySelected ? "var(--accent)" : "var(--border)",
+      }}
+    >
+      <div className="h-1 w-full" style={{ background: stripColor }} />
+
+      {/* Brand Header */}
+      <div
+        onClick={() => onSelect(first.id)}
+        className="px-4 py-3.5 flex items-center justify-between gap-2 cursor-pointer"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-xs shrink-0"
+            style={{ background: stripColor }}
+          >
+            {brand?.label ?? first.title.charAt(0).toUpperCase()}
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-bold truncate" style={{ color: brand ? stripColor : "var(--text)" }}>
+              {first.title}
+            </div>
+            <div className="text-[11px] truncate" style={{ color: "var(--muted)" }}>
+              {displayDomain(first.url, first.title)}
+            </div>
+          </div>
+        </div>
+
+        {group.length > 1 ? (
+          <span
+            className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+            style={{ background: "var(--surface)", color: "var(--muted)" }}
+          >
+            {group.length} accounts
+          </span>
+        ) : (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {first.has_totp && (
+              <span
+                className="text-[9px] font-bold px-1.5 py-0.5 rounded-full"
+                style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+              >
+                2FA
+              </span>
+            )}
+            {first.favorite && <Star size={13} className="text-amber-500" fill="currentColor" />}
+          </div>
+        )}
+      </div>
+
+      <div className="h-px w-full" style={{ background: "var(--border)" }} />
+
+      {/* Account Row(s) */}
+      <div className="p-2.5 space-y-1.5">
+        {group.map((entry) => {
+          const isSel = selectedId === entry.id;
+          return (
+            <div
+              key={entry.id}
+              className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl transition-colors"
+              style={{ background: isSel ? "var(--accent-soft)" : "transparent" }}
+            >
+              <button
+                type="button"
+                onClick={() => onSelect(entry.id)}
+                className="min-w-0 flex-1 text-left cursor-pointer"
+              >
+                <div className="text-xs font-semibold truncate">
+                  {entry.username || entry.category}
+                </div>
+                <div className="text-[10px] truncate" style={{ color: "var(--muted)" }}>
+                  {entry.last_used_at
+                    ? `Last used ${formatDate(entry.last_used_at)}`
+                    : "Never used"}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => onQuickCopy(entry)}
+                className="px-2.5 py-1 rounded-lg text-[10px] font-semibold border cursor-pointer shrink-0 hover:border-[var(--accent)]"
+                style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+              >
+                Copy
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
