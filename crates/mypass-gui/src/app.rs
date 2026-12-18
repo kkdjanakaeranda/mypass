@@ -62,6 +62,7 @@ enum Screen {
 struct LockedState {
     vault_path: PathBuf,
     vault_exists: bool,
+    passkey_enrolled: bool,
     master_password: String,
     confirm_password: String,
     show_password: bool,
@@ -143,6 +144,7 @@ struct UnlockedState {
     bridge_configured: bool,
     extension_guide_open: bool,
     guide_extension_id: String,
+    extension_dir_display: String,
 }
 
 enum MainPanel {
@@ -350,12 +352,14 @@ impl MyPassApp {
         theme::set_accent(config.accent);
         let vault_path = config.last_vault_path.clone();
         let vault_exists = AtomicFileStorage::new(&vault_path).exists();
+        let passkey_enrolled = passkey::is_enrolled(&vault_path);
 
         let app = Self {
             config,
             screen: Screen::Locked(LockedState {
                 vault_path,
                 vault_exists,
+                passkey_enrolled,
                 master_password: String::new(),
                 confirm_password: String::new(),
                 show_password: false,
@@ -552,27 +556,7 @@ impl MyPassApp {
                 };
 
                 match result {
-                    Ok(session) => {
-                        let bridge_configured = browser_bridge::check_status().configured;
-                        let extension_guide_open =
-                            !bridge_configured && !self.config.dismiss_extension_guide;
-                        self.config.record_vault(&path);
-                        self.screen = Screen::Unlocked(Box::new(UnlockedState {
-                            session,
-                            vault_path: path,
-                            search_query: String::new(),
-                            filter: SidebarFilter::All,
-                            sort_order: SortOrder::Alphabetical,
-                            selected_entry: None,
-                            show_detail_password: false,
-                            panel: MainPanel::VaultGrid,
-                            pending_confirm: PendingConfirm::None,
-                            bridge_configured,
-                            extension_guide_open,
-                            guide_extension_id: String::new(),
-                        }));
-                        self.status_message = None;
-                    }
+                    Ok(session) => self.enter_unlocked_session(session, path),
                     Err(err) => self.set_error(err.to_string()),
                 }
             }
@@ -582,27 +566,7 @@ impl MyPassApp {
                     Ok(secret) => {
                         let storage = AtomicFileStorage::new(&path);
                         match VaultSession::unlock(storage, &secret) {
-                            Ok(session) => {
-                                let bridge_configured = browser_bridge::check_status().configured;
-                                let extension_guide_open =
-                                    !bridge_configured && !self.config.dismiss_extension_guide;
-                                self.config.record_vault(&path);
-                                self.screen = Screen::Unlocked(Box::new(UnlockedState {
-                                    session,
-                                    vault_path: path,
-                                    search_query: String::new(),
-                                    filter: SidebarFilter::All,
-                                    sort_order: SortOrder::Alphabetical,
-                                    selected_entry: None,
-                                    show_detail_password: false,
-                                    panel: MainPanel::VaultGrid,
-                                    pending_confirm: PendingConfirm::None,
-                                    bridge_configured,
-                                    extension_guide_open,
-                                    guide_extension_id: String::new(),
-                                }));
-                                self.status_message = None;
-                            }
+                            Ok(session) => self.enter_unlocked_session(session, path),
                             Err(err) => self.set_error(format!(
                                 "Passkey verified, but vault unlock failed ({err}). Use Master Password and re-enable Windows Hello."
                             )),
@@ -613,6 +577,33 @@ impl MyPassApp {
             }
             _ => {}
         }
+    }
+
+    fn enter_unlocked_session(&mut self, session: VaultSession<AtomicFileStorage>, path: PathBuf) {
+        let bridge_status = browser_bridge::check_status();
+        let bridge_configured = bridge_status.configured;
+        let extension_dir_display = bridge_status.extension_dir.map_or_else(
+            || "extensions\\mypass-browser".to_owned(),
+            |p| p.display().to_string(),
+        );
+        let extension_guide_open = !bridge_configured && !self.config.dismiss_extension_guide;
+        self.config.record_vault(&path);
+        self.screen = Screen::Unlocked(Box::new(UnlockedState {
+            session,
+            vault_path: path,
+            search_query: String::new(),
+            filter: SidebarFilter::All,
+            sort_order: SortOrder::Alphabetical,
+            selected_entry: None,
+            show_detail_password: false,
+            panel: MainPanel::VaultGrid,
+            pending_confirm: PendingConfirm::None,
+            bridge_configured,
+            extension_guide_open,
+            guide_extension_id: String::new(),
+            extension_dir_display,
+        }));
+        self.status_message = None;
     }
 
     #[allow(clippy::too_many_lines)]
@@ -1264,10 +1255,12 @@ impl MyPassApp {
     fn switch_vault_path(&mut self, path: PathBuf) -> Task<Message> {
         self.lock_now();
         let exists = AtomicFileStorage::new(&path).exists();
+        let passkey_enrolled = passkey::is_enrolled(&path);
         self.config.record_vault(&path);
         self.screen = Screen::Locked(LockedState {
             vault_path: path,
             vault_exists: exists,
+            passkey_enrolled,
             master_password: String::new(),
             confirm_password: String::new(),
             show_password: false,
@@ -1277,9 +1270,11 @@ impl MyPassApp {
     }
 
     fn lock_now(&mut self) {
+        let placeholder_path = self.config.last_vault_path.clone();
         let placeholder = Screen::Locked(LockedState {
-            vault_path: self.config.last_vault_path.clone(),
-            vault_exists: AtomicFileStorage::new(&self.config.last_vault_path).exists(),
+            vault_exists: AtomicFileStorage::new(&placeholder_path).exists(),
+            passkey_enrolled: passkey::is_enrolled(&placeholder_path),
+            vault_path: placeholder_path,
             master_password: String::new(),
             confirm_password: String::new(),
             show_password: false,
@@ -1289,9 +1284,11 @@ impl MyPassApp {
             let storage = unlocked.session.lock();
             let path = storage.path().to_path_buf();
             let exists = storage.exists();
+            let passkey_enrolled = passkey::is_enrolled(&path);
             self.screen = Screen::Locked(LockedState {
                 vault_path: path,
                 vault_exists: exists,
+                passkey_enrolled,
                 master_password: String::new(),
                 confirm_password: String::new(),
                 show_password: false,
@@ -1542,7 +1539,7 @@ impl MyPassApp {
             .padding([13, 20]),
         );
 
-        if locked.vault_exists && passkey::is_enrolled(&locked.vault_path) {
+        if locked.vault_exists && locked.passkey_enrolled {
             form_col = form_col.push(view_passkey_unlock_button());
         }
 
@@ -4070,10 +4067,7 @@ fn view_passkey_card(form: &ChangePasswordForm) -> Element<'_, Message> {
 }
 
 fn view_extension_guide_popup(unlocked: &UnlockedState) -> Element<'_, Message> {
-    let ext_path = browser_bridge::check_status().extension_dir.map_or_else(
-        || "extensions\\mypass-browser".to_owned(),
-        |p| p.display().to_string(),
-    );
+    let ext_path = unlocked.extension_dir_display.clone();
 
     let col = column![
         row![

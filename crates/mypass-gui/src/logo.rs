@@ -2,6 +2,8 @@
 //!
 //! Automatically adapts its shield gradient to the active [`AccentColor`].
 
+use std::sync::OnceLock;
+
 use iced::widget::svg;
 use iced::{window, Element};
 
@@ -112,15 +114,25 @@ const LOGO_VIOLET: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox=
 /// tinted to match the active [`AccentColor`].
 #[must_use]
 pub fn view<'a, Message: 'a>(size: u16) -> Element<'a, Message> {
-    let bytes = match theme::current_accent() {
-        AccentColor::Coral => LOGO_CORAL,
-        AccentColor::Ocean => LOGO_OCEAN,
-        AccentColor::Emerald => LOGO_EMERALD,
-        AccentColor::Violet => LOGO_VIOLET,
+    static HANDLES: OnceLock<[svg::Handle; 4]> = OnceLock::new();
+    let arr = HANDLES.get_or_init(|| {
+        [
+            svg::Handle::from_memory(LOGO_CORAL),
+            svg::Handle::from_memory(LOGO_OCEAN),
+            svg::Handle::from_memory(LOGO_EMERALD),
+            svg::Handle::from_memory(LOGO_VIOLET),
+        ]
+    });
+    let idx = match theme::current_accent() {
+        AccentColor::Coral => 0,
+        AccentColor::Ocean => 1,
+        AccentColor::Emerald => 2,
+        AccentColor::Violet => 3,
     };
+    let handle = arr
+        .get(idx)
+        .cloned()
+        .unwrap_or_else(|| svg::Handle::from_memory(LOGO_CORAL));
     let dim = f32::from(size);
-    svg(svg::Handle::from_memory(bytes))
-        .width(dim)
-        .height(dim)
-        .into()
+    svg(handle).width(dim).height(dim).into()
 }

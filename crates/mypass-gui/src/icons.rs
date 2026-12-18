@@ -3,6 +3,8 @@
 //! Uses `iced::widget::svg` (`resvg` + `tiny-skia`) so icons render crisply
 //! inside both buttons and scrollables without `canvas` transform issues.
 
+use std::sync::{Mutex, OnceLock};
+
 use iced::widget::svg;
 use iced::{Color, Element};
 
@@ -126,28 +128,54 @@ const SVG_WIN_CLOSE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox
   <line x1="18" y1="6" x2="6" y2="18"/>
 </svg>"#;
 
+fn cached_icon_handle(icon: Icon) -> svg::Handle {
+    static HANDLES: OnceLock<[svg::Handle; 15]> = OnceLock::new();
+    let arr = HANDLES.get_or_init(|| {
+        [
+            svg::Handle::from_memory(SVG_DASHBOARD),
+            svg::Handle::from_memory(SVG_STAR),
+            svg::Handle::from_memory(SVG_SHIELD),
+            svg::Handle::from_memory(SVG_FINANCE),
+            svg::Handle::from_memory(SVG_WORK),
+            svg::Handle::from_memory(SVG_PERSONAL),
+            svg::Handle::from_memory(SVG_NOTES),
+            svg::Handle::from_memory(SVG_TRASH),
+            svg::Handle::from_memory(SVG_KEY),
+            svg::Handle::from_memory(SVG_AUDIT),
+            svg::Handle::from_memory(SVG_SETTINGS),
+            svg::Handle::from_memory(SVG_SEARCH),
+            svg::Handle::from_memory(SVG_WIN_MINIMIZE),
+            svg::Handle::from_memory(SVG_WIN_MAXIMIZE),
+            svg::Handle::from_memory(SVG_WIN_CLOSE),
+        ]
+    });
+    let idx = match icon {
+        Icon::Dashboard => 0,
+        Icon::Star => 1,
+        Icon::Shield => 2,
+        Icon::Finance => 3,
+        Icon::Work => 4,
+        Icon::Personal => 5,
+        Icon::Notes => 6,
+        Icon::Trash => 7,
+        Icon::Key => 8,
+        Icon::Audit => 9,
+        Icon::Settings => 10,
+        Icon::Search => 11,
+        Icon::WinMinimize => 12,
+        Icon::WinMaximize => 13,
+        Icon::WinClose => 14,
+    };
+    arr.get(idx)
+        .cloned()
+        .unwrap_or_else(|| svg::Handle::from_memory(SVG_DASHBOARD))
+}
+
 /// Renders an [`Icon`] at `size x size` logical pixels tinted with `color`.
 #[must_use]
 pub fn view<'a, Message: 'a>(icon: Icon, size: u16, color: Color) -> Element<'a, Message> {
-    let bytes = match icon {
-        Icon::Dashboard => SVG_DASHBOARD,
-        Icon::Star => SVG_STAR,
-        Icon::Shield => SVG_SHIELD,
-        Icon::Finance => SVG_FINANCE,
-        Icon::Work => SVG_WORK,
-        Icon::Personal => SVG_PERSONAL,
-        Icon::Notes => SVG_NOTES,
-        Icon::Trash => SVG_TRASH,
-        Icon::Key => SVG_KEY,
-        Icon::Audit => SVG_AUDIT,
-        Icon::Settings => SVG_SETTINGS,
-        Icon::Search => SVG_SEARCH,
-        Icon::WinMinimize => SVG_WIN_MINIMIZE,
-        Icon::WinMaximize => SVG_WIN_MAXIMIZE,
-        Icon::WinClose => SVG_WIN_CLOSE,
-    };
     let dim = f32::from(size);
-    svg(svg::Handle::from_memory(bytes))
+    svg(cached_icon_handle(icon))
         .width(dim)
         .height(dim)
         .style(move |_theme, _status| svg::Style { color: Some(color) })
@@ -157,12 +185,38 @@ pub fn view<'a, Message: 'a>(icon: Icon, size: u16, color: Color) -> Element<'a,
 /// Renders a crisp circular SVG donut progress ring for a 0..=100 security health score.
 #[must_use]
 pub fn health_ring<'a, Message: 'a>(score: u8, size: u16, dark_mode: bool) -> Element<'a, Message> {
+    type RingKey = (u8, bool, AccentColor);
+    static RING_CACHE: OnceLock<Mutex<Option<(RingKey, svg::Handle)>>> = OnceLock::new();
+
     let clamped = score.min(100);
+    let accent = theme::current_accent();
+    let key = (clamped, dark_mode, accent);
+
+    let cache = RING_CACHE.get_or_init(|| Mutex::new(None));
+    let handle = cache.lock().map_or_else(
+        |_| build_health_ring_handle(clamped, dark_mode, accent),
+        |mut guard| {
+            if let Some((cached_key, cached_handle)) = guard.as_ref() {
+                if *cached_key == key {
+                    return cached_handle.clone();
+                }
+            }
+            let fresh = build_health_ring_handle(clamped, dark_mode, accent);
+            *guard = Some((key, fresh.clone()));
+            fresh
+        },
+    );
+
+    let dim = f32::from(size);
+    svg(handle).width(dim).height(dim).into()
+}
+
+fn build_health_ring_handle(clamped: u8, dark_mode: bool, accent: AccentColor) -> svg::Handle {
     let circumference = 2.0 * std::f32::consts::PI * 18.0;
     let filled = circumference * (f32::from(clamped) / 100.0);
     let remaining = (circumference - filled).max(0.0);
 
-    let (ring_hex, track_hex) = match theme::current_accent() {
+    let (ring_hex, track_hex) = match accent {
         AccentColor::Coral => ("#F25C54", if dark_mode { "#2E344A" } else { "#ECE2E4" }),
         AccentColor::Ocean => ("#3B82F6", if dark_mode { "#273856" } else { "#DCE6F4" }),
         AccentColor::Emerald => ("#10B981", if dark_mode { "#264244" } else { "#D8ECE4" }),
@@ -175,10 +229,5 @@ pub fn health_ring<'a, Message: 'a>(score: u8, size: u16, dark_mode: bool) -> El
   <circle cx="24" cy="24" r="18" fill="none" stroke="{ring_hex}" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="{filled:.2} {remaining:.2}" transform="rotate(-90 24 24)"/>
 </svg>"#
     );
-
-    let dim = f32::from(size);
-    svg(svg::Handle::from_memory(svg_markup.into_bytes()))
-        .width(dim)
-        .height(dim)
-        .into()
+    svg::Handle::from_memory(svg_markup.into_bytes())
 }

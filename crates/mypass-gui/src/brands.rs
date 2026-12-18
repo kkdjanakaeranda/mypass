@@ -1,5 +1,7 @@
 //! Crisp vector SVG brand logos for popular services shown on vault cards.
 
+use std::sync::OnceLock;
+
 use iced::widget::svg;
 use iced::Element;
 
@@ -202,32 +204,57 @@ pub fn detect(title: &str, url: Option<&str>) -> Option<Brand> {
 /// Renders a detected [`Brand`] SVG mark at `size x size` logical pixels.
 #[must_use]
 pub fn view<'a, Message: 'a>(brand: Brand, size: u16) -> Element<'a, Message> {
-    let bytes = match brand {
-        Brand::Google => SVG_GOOGLE,
-        Brand::GitHub => SVG_GITHUB,
-        Brand::YouTube => SVG_YOUTUBE,
-        Brand::Figma => SVG_FIGMA,
-        Brand::Spotify => SVG_SPOTIFY,
-        Brand::Zoom => SVG_ZOOM,
-        Brand::Netflix => SVG_NETFLIX,
-        Brand::Discord => SVG_DISCORD,
-        Brand::Stripe => SVG_STRIPE,
-        Brand::Webflow => SVG_WEBFLOW,
-        Brand::Slack => SVG_SLACK,
-        Brand::Notion => SVG_NOTION,
-        Brand::Apple => SVG_APPLE,
-        Brand::Microsoft => SVG_MICROSOFT,
-        Brand::Amazon => SVG_AMAZON,
-        Brand::Facebook => SVG_FACEBOOK,
-        Brand::Instagram => SVG_INSTAGRAM,
-        Brand::LinkedIn => SVG_LINKEDIN,
-        Brand::X => SVG_X,
+    static HANDLES: OnceLock<[svg::Handle; 19]> = OnceLock::new();
+    let arr = HANDLES.get_or_init(|| {
+        [
+            svg::Handle::from_memory(SVG_GOOGLE),
+            svg::Handle::from_memory(SVG_GITHUB),
+            svg::Handle::from_memory(SVG_YOUTUBE),
+            svg::Handle::from_memory(SVG_FIGMA),
+            svg::Handle::from_memory(SVG_SPOTIFY),
+            svg::Handle::from_memory(SVG_ZOOM),
+            svg::Handle::from_memory(SVG_NETFLIX),
+            svg::Handle::from_memory(SVG_DISCORD),
+            svg::Handle::from_memory(SVG_STRIPE),
+            svg::Handle::from_memory(SVG_WEBFLOW),
+            svg::Handle::from_memory(SVG_SLACK),
+            svg::Handle::from_memory(SVG_NOTION),
+            svg::Handle::from_memory(SVG_APPLE),
+            svg::Handle::from_memory(SVG_MICROSOFT),
+            svg::Handle::from_memory(SVG_AMAZON),
+            svg::Handle::from_memory(SVG_FACEBOOK),
+            svg::Handle::from_memory(SVG_INSTAGRAM),
+            svg::Handle::from_memory(SVG_LINKEDIN),
+            svg::Handle::from_memory(SVG_X),
+        ]
+    });
+    let idx = match brand {
+        Brand::Google => 0,
+        Brand::GitHub => 1,
+        Brand::YouTube => 2,
+        Brand::Figma => 3,
+        Brand::Spotify => 4,
+        Brand::Zoom => 5,
+        Brand::Netflix => 6,
+        Brand::Discord => 7,
+        Brand::Stripe => 8,
+        Brand::Webflow => 9,
+        Brand::Slack => 10,
+        Brand::Notion => 11,
+        Brand::Apple => 12,
+        Brand::Microsoft => 13,
+        Brand::Amazon => 14,
+        Brand::Facebook => 15,
+        Brand::Instagram => 16,
+        Brand::LinkedIn => 17,
+        Brand::X => 18,
     };
+    let handle = arr
+        .get(idx)
+        .cloned()
+        .unwrap_or_else(|| svg::Handle::from_memory(SVG_GOOGLE));
     let dim = f32::from(size);
-    svg(svg::Handle::from_memory(bytes))
-        .width(dim)
-        .height(dim)
-        .into()
+    svg(handle).width(dim).height(dim).into()
 }
 
 #[cfg(test)]
