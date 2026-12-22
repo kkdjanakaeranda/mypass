@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds a single-file 4-step Windows Setup Wizard (`installer-dist\MyPass-Setup-2.0.1.exe`)
     with Welcome -> Options/Folder -> Installing (Progress Bar) -> Finish screens.
@@ -12,8 +12,8 @@ $stageDir = Join-Path $outDir "_stage"
 
 $guiExe = Join-Path $repoRoot "target\release\mypass-tauri.exe"
 $hostExe = Join-Path $repoRoot "target\release\mypass-host.exe"
-$logoIco = Join-Path $repoRoot "crates\mypass-gui\assets\logo.ico"
-$logoPng = Join-Path $repoRoot "crates\mypass-gui\assets\logo.png"
+$logoIco = Join-Path $repoRoot "apps\mypass-desktop\src-tauri\icons\icon.ico"
+$logoPng = Join-Path $repoRoot "apps\mypass-desktop\src-tauri\icons\icon.png"
 $extDir = Join-Path $repoRoot "extensions\mypass-browser"
 $distDir = Join-Path $repoRoot "apps\mypass-desktop\dist"
 
