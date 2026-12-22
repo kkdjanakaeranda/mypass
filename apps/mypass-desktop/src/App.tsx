@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   AlertTriangle,
   Briefcase,
   Check,
   Copy,
   CreditCard,
+  Download,
   FileText,
   FolderOpen,
   Globe,
@@ -33,6 +35,7 @@ import { LockScreen } from "./components/LockScreen";
 import { MyPassLogo } from "./components/MyPassLogo";
 import { SettingsView } from "./components/SettingsView";
 import { Titlebar } from "./components/Titlebar";
+import { checkLatestRelease, type UpdateInfo } from "./updater";
 import type {
   BootstrapState,
   Category,
@@ -65,6 +68,8 @@ export default function App() {
   const [showExtGuide, setShowExtGuide] = useState(false);
   const [guideExtId, setGuideExtId] = useState("");
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Generator state
@@ -89,7 +94,7 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Initial load
+  // Initial load + non-blocking GitHub release update check
   useEffect(() => {
     api
       .getBootstrap()
@@ -98,9 +103,32 @@ export default function App() {
         if (b.unlocked) {
           api.getSnapshot().then(setSnapshot).catch(() => {});
         }
+        checkLatestRelease(b.app_version)
+          .then((info) => {
+            if (info) setUpdateInfo(info);
+          })
+          .catch(() => {});
       })
       .catch((err) => notify(String(err), true));
   }, [notify]);
+
+  // Listen for "Lock Vault" triggered from the Windows System Tray menu
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    listen("vault-locked", () => {
+      setSnapshot(null);
+      setSelectedId(null);
+      setIdleSeconds(0);
+      api.getBootstrap().then(setBootstrap).catch(() => {});
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   // Sync CSS theme variables to <html>
   useEffect(() => {
@@ -600,6 +628,54 @@ export default function App() {
           {/* Content + Responsive Detail Drawer */}
           <div className="flex-1 flex min-h-0 overflow-hidden relative">
             <main className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 pb-12 space-y-5">
+              {/* In-App Update Available Banner */}
+              {updateInfo && !updateDismissed && (
+                <div
+                  className="px-4 py-3 rounded-2xl border flex items-center justify-between gap-3 flex-wrap"
+                  style={{
+                    background: "var(--accent-soft)",
+                    borderColor: "var(--accent-border)",
+                  }}
+                >
+                  <div className="flex items-center gap-2.5 text-xs">
+                    <Download size={15} style={{ color: "var(--accent)" }} className="shrink-0" />
+                    <span>
+                      <strong style={{ color: "var(--accent)" }}>
+                        MyPass v{updateInfo.version} is available!
+                      </strong>{" "}
+                      <span style={{ color: "var(--muted)" }}>
+                        A newer release is ready to install from GitHub Releases.
+                      </span>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => api.openExternalUrl(updateInfo.releaseUrl)}
+                      className="px-2.5 py-1 rounded-lg text-xs font-semibold btn-ghost cursor-pointer"
+                    >
+                      Release Notes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => api.openExternalUrl(updateInfo.downloadUrl)}
+                      className="px-3 py-1 rounded-lg text-xs font-semibold btn-primary cursor-pointer"
+                    >
+                      Download Update
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUpdateDismissed(true)}
+                      className="p-1 rounded-lg cursor-pointer"
+                      style={{ color: "var(--muted)" }}
+                      title="Dismiss"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Interactive Browser Extension Setup Guide Banner */}
               {showExtGuide && !bootstrap.bridge_status.configured && tab !== "settings" && (
                 <div

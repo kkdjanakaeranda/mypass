@@ -8,10 +8,12 @@ import {
   Globe,
   KeyRound,
   Moon,
+  RefreshCw,
   Sun,
   Upload,
 } from "lucide-react";
 import { api } from "../api";
+import { checkLatestRelease } from "../updater";
 import type { AccentColor, BootstrapState, VaultSnapshot } from "../types";
 
 interface SettingsViewProps {
@@ -44,6 +46,22 @@ export function SettingsView({
   const [newMaster, setNewMaster] = useState("");
   const [confirmMaster, setConfirmMaster] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const info = await checkLatestRelease(bootstrap.app_version);
+      if (info) {
+        onNotify(`Update available: MyPass v${info.version} — opening download...`);
+        await api.openExternalUrl(info.releaseUrl);
+      } else {
+        onNotify(`You are on the latest version (v${bootstrap.app_version}).`);
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const handleAccent = async (accent: AccentColor) => {
     try {
@@ -437,20 +455,27 @@ export function SettingsView({
             Developed by {bootstrap.developer} • MIT / Apache-2.0
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={checkingUpdate}
+            onClick={handleCheckUpdate}
+            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg btn-ghost cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw size={12} className={checkingUpdate ? "animate-spin" : ""} />
+            {checkingUpdate ? "Checking..." : "Check for Updates"}
+          </button>
           <button
             type="button"
             onClick={() => api.openExternalUrl(bootstrap.website_url)}
-            className="flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer"
-            style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+            className="flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg btn-ghost cursor-pointer"
           >
             Website <ExternalLink size={12} />
           </button>
           <button
             type="button"
             onClick={() => api.openExternalUrl(bootstrap.portfolio_url)}
-            className="flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer"
-            style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+            className="flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg btn-ghost cursor-pointer"
           >
             Portfolio <ExternalLink size={12} />
           </button>
