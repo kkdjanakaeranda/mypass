@@ -20,6 +20,7 @@ import {
   Search,
   Settings,
   Shield,
+  ShieldAlert,
   ShieldCheck,
   Star,
   Sun,
@@ -35,6 +36,7 @@ import { LockScreen } from "./components/LockScreen";
 import { MyPassLogo } from "./components/MyPassLogo";
 import { SettingsView } from "./components/SettingsView";
 import { Titlebar } from "./components/Titlebar";
+import { checkVaultBreaches } from "./breachCheck";
 import { checkLatestRelease, type UpdateInfo } from "./updater";
 import type {
   BootstrapState,
@@ -70,6 +72,9 @@ export default function App() {
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [breachResults, setBreachResults] = useState<Record<string, number> | null>(null);
+  const [breachScanning, setBreachScanning] = useState(false);
+  const [breachProgress, setBreachProgress] = useState<{ checked: number; total: number } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Generator state
@@ -143,6 +148,7 @@ export default function App() {
       const b = await api.lockVault();
       setSnapshot(null);
       setSelectedId(null);
+      setBreachResults(null);
       setBootstrap(b);
       setIdleSeconds(0);
     } catch (err) {
@@ -284,6 +290,29 @@ export default function App() {
       setBootstrap(next);
     } catch (err) {
       notify(String(err), true);
+    }
+  };
+
+  const handleCheckBreaches = async () => {
+    if (!snapshot || breachScanning) return;
+    setBreachScanning(true);
+    setBreachProgress(null);
+    try {
+      const results = await checkVaultBreaches(snapshot.entries, (checked, total) => {
+        setBreachProgress({ checked, total });
+      });
+      setBreachResults(results);
+      const count = Object.keys(results).length;
+      if (count > 0) {
+        notify(`Found ${count} password(s) exposed in known data breaches!`, true);
+      } else {
+        notify("Great news — 0 passwords found in known data breaches.");
+      }
+    } catch (err) {
+      notify(`Breach check failed: ${String(err)}`, true);
+    } finally {
+      setBreachScanning(false);
+      setBreachProgress(null);
     }
   };
 
@@ -902,18 +931,80 @@ export default function App() {
               {/* Security Audit View */}
               {tab === "audit" && (
                 <section className="max-w-[920px] mx-auto w-full p-6 rounded-2xl card-elevated space-y-5">
-                  <div className="flex items-center gap-4">
-                    <HealthRing score={snapshot.audit.health_score} size={64} />
-                    <div>
-                      <h2 className="text-lg font-bold">
-                        Security Health Score: {snapshot.audit.health_score} / 100
-                      </h2>
-                      <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
-                        {snapshot.audit.weak_ids.length} weak/fair password(s) •{" "}
-                        {snapshot.audit.reused_groups.length} reused password group(s)
-                      </p>
+                  <div className="flex items-center justify-between gap-4 flex-wrap">
+                    <div className="flex items-center gap-4">
+                      <HealthRing score={snapshot.audit.health_score} size={64} />
+                      <div>
+                        <h2 className="text-lg font-bold">
+                          Security Health Score: {snapshot.audit.health_score} / 100
+                        </h2>
+                        <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
+                          {snapshot.audit.weak_ids.length} weak/fair password(s) •{" "}
+                          {snapshot.audit.reused_groups.length} reused password group(s)
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-end gap-1">
+                      <button
+                        type="button"
+                        disabled={breachScanning}
+                        onClick={handleCheckBreaches}
+                        className="px-4 py-2 rounded-xl text-xs font-semibold btn-accent-soft flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        <ShieldAlert size={14} />
+                        {breachScanning
+                          ? breachProgress
+                            ? `Checking ${breachProgress.checked} / ${breachProgress.total}...`
+                            : "Checking Breaches..."
+                          : "Check Data Breaches (HIBP)"}
+                      </button>
+                      <span className="text-[10px]" style={{ color: "var(--muted)" }}>
+                        k-Anonymity: only 5-char SHA-1 prefix sent
+                      </span>
                     </div>
                   </div>
+
+                  {/* Breach Check Results */}
+                  {breachResults !== null && (
+                    Object.keys(breachResults).length > 0 ? (
+                      <div className="space-y-2">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-red-500 flex items-center gap-1.5">
+                          <ShieldAlert size={13} />
+                          Compromised in Known Data Breaches ({Object.keys(breachResults).length})
+                        </h3>
+                        {Object.entries(breachResults).map(([id, count]) => {
+                          const e = snapshot.entries.find((x) => x.id === id);
+                          if (!e) return null;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedId(e.id);
+                                setTab("Login");
+                              }}
+                              className="w-full p-3 rounded-xl border border-red-500/30 bg-red-500/5 flex items-center justify-between text-left cursor-pointer hover:border-red-500"
+                            >
+                              <div>
+                                <div className="text-sm font-semibold">{e.title}</div>
+                                <div className="text-xs" style={{ color: "var(--muted)" }}>
+                                  {e.username}
+                                </div>
+                              </div>
+                              <span className="text-xs font-bold text-red-500">
+                                Seen in {count.toLocaleString()} breaches
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="px-4 py-3 rounded-xl text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2">
+                        <Check size={15} /> 0 passwords found in known Have I Been Pwned data breaches.
+                      </div>
+                    )
+                  )}
 
                   {snapshot.audit.weak_ids.length > 0 && (
                     <div className="space-y-2">
