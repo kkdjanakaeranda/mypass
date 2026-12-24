@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MyPass — Local Password Manager",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "author": "Janaka Eranda",
   "homepage_url": "https://janakaeranda.konx.cc/",
   "description": "Autofill and save credentials locally from your encrypted MyPass Rust vault (100% offline).",

@@ -5,7 +5,7 @@
 
   <p>
     <a href="https://mypass.konx.cc/"><img src="https://img.shields.io/badge/website-mypass.konx.cc-F25C54?style=flat-square" alt="Official Website" /></a>
-    <img src="https://img.shields.io/badge/version-2.0.1-1E293B?style=flat-square" alt="Version 2.0.1" />
+    <img src="https://img.shields.io/badge/version-2.1.0-1E293B?style=flat-square" alt="Version 2.1.0" />
     <img src="https://img.shields.io/badge/desktop-Tauri%20v2%20%2B%20Rust-000000?style=flat-square&logo=rust" alt="Tauri v2 + Rust" />
     <img src="https://img.shields.io/badge/crypto-Argon2id%20%2B%20XChaCha20--Poly1305-10B981?style=flat-square" alt="Crypto" />
     <img src="https://img.shields.io/badge/cloud-100%25%20Offline-2563EB?style=flat-square" alt="100% Offline" />
@@ -64,7 +64,7 @@
 
 ```text
 mypass/
-├── Cargo.toml                              # Workspace manifest & strict lints (v2.0.1)
+├── Cargo.toml                              # Workspace manifest & strict lints (v2.1.0)
 ├── AGENTS.md                               # Engineering, security & commit guidelines
 ├── docs/
 │   └── SRS.md                              # Software Requirements Specification
@@ -147,7 +147,7 @@ Outputs:
 - `target\release\mypass-host.exe` — Local browser Native Messaging host
 
 ### Build the Windows Setup Installer
-Generate a standalone single-file Windows installer (`installer-dist\MyPass-Setup-2.0.1.exe`) with Desktop & Start Menu shortcuts, embedded icon, bundled Chrome/Edge extension, and Windows Apps & Features uninstaller:
+Generate a standalone single-file Windows installer (`installer-dist\MyPass-Setup-2.1.0.exe`) with Desktop & Start Menu shortcuts, embedded icon, bundled Chrome/Edge extension, and Windows Apps & Features uninstaller:
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
 ```

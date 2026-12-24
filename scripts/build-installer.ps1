@@ -1,12 +1,12 @@
-﻿<#
+<#
 .SYNOPSIS
-    Builds a single-file 4-step Windows Setup Wizard (`installer-dist\MyPass-Setup-2.0.1.exe`)
+    Builds a single-file 4-step Windows Setup Wizard (`installer-dist\MyPass-Setup-2.1.0.exe`)
     with Welcome -> Options/Folder -> Installing (Progress Bar) -> Finish screens.
 #>
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
-$version = "2.0.1"
+$version = "2.1.0"
 $outDir = Join-Path $repoRoot "installer-dist"
 $stageDir = Join-Path $outDir "_stage"
 
@@ -48,7 +48,7 @@ Copy-Item (Join-Path $extDir "*") $payloadExt -Recurse -Force
 $uninstallScript = @'
 Add-Type -AssemblyName System.Windows.Forms
 $confirm = [System.Windows.Forms.MessageBox]::Show(
-    "Uninstall MyPass v2.0.1?`n`nYour encrypted .mypass vault files in AppData will NOT be deleted.",
+    "Uninstall MyPass v2.1.0?`n`nYour encrypted .mypass vault files in AppData will NOT be deleted.",
     "Uninstall MyPass",
     [System.Windows.Forms.MessageBoxButtons]::YesNo,
     [System.Windows.Forms.MessageBoxIcon]::Question
@@ -89,12 +89,12 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("MyPass Setup")]
-[assembly: AssemblyDescription("MyPass v2.0.1 — Local-First Desktop Password Wallet Installer")]
+[assembly: AssemblyDescription("MyPass v2.1.0 — Local-First Desktop Password Wallet Installer")]
 [assembly: AssemblyCompany("Janaka Eranda")]
 [assembly: AssemblyProduct("MyPass")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Janaka Eranda")]
-[assembly: AssemblyVersion("2.0.1.0")]
-[assembly: AssemblyFileVersion("2.0.1.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
 
 static class Program
 {
@@ -110,7 +110,7 @@ static class Program
 sealed class SetupWizardForm : Form
 {
     const string AppName = "MyPass";
-    const string Version = "2.0.1";
+    const string Version = "2.1.0";
     const string Publisher = "Janaka Eranda";
     const string Website = "https://mypass.konx.cc/";
 
