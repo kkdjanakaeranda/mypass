@@ -20,7 +20,8 @@ pub use crypto::{
 pub use csv_io::{export_google_csv, parse_google_csv, CsvImportSummary, ParsedCsvImport};
 pub use error::{VaultError, VaultResult};
 pub use model::{
-    Category, EntryId, SecretString, Vault, VaultEntry, TRASH_RETENTION_DAYS, TRASH_RETENTION_SECS,
+    Category, EntryId, PasswordHistoryItem, SecretString, Vault, VaultEntry, MAX_PASSWORD_HISTORY,
+    TRASH_RETENTION_DAYS, TRASH_RETENTION_SECS,
 };
 pub use session::{EntryUpdate, SessionState, VaultSession};
 pub use storage::{AtomicFileStorage, InMemoryStorage, VaultStorage};

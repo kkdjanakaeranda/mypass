@@ -124,6 +124,43 @@ pub const TRASH_RETENTION_DAYS: u64 = 30;
 /// Retention duration in seconds (`30` days).
 pub const TRASH_RETENTION_SECS: u64 = TRASH_RETENTION_DAYS * 24 * 60 * 60;
 
+/// Maximum number of previous passwords retained per entry (newest first).
+pub const MAX_PASSWORD_HISTORY: usize = 10;
+
+/// A previously used password archived automatically when an entry's password changes.
+///
+/// The inner password is encrypted inside the `.mypass` vault, zeroized on drop,
+/// and redacted in [`fmt::Debug`].
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct PasswordHistoryItem {
+    password: SecretString,
+    #[zeroize(skip)]
+    changed_at: u64,
+}
+
+impl fmt::Debug for PasswordHistoryItem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasswordHistoryItem")
+            .field("password", &"[REDACTED]")
+            .field("changed_at", &self.changed_at)
+            .finish()
+    }
+}
+
+impl PasswordHistoryItem {
+    /// Returns a reference to the archived secret password.
+    #[must_use]
+    pub const fn password(&self) -> &SecretString {
+        &self.password
+    }
+
+    /// Returns the Unix timestamp (seconds) when this password was replaced.
+    #[must_use]
+    pub const fn changed_at(&self) -> u64 {
+        self.changed_at
+    }
+}
+
 /// A single credential entry stored inside a [`Vault`].
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct VaultEntry {
@@ -151,6 +188,8 @@ pub struct VaultEntry {
     #[zeroize(skip)]
     #[serde(default)]
     deleted_at: Option<u64>,
+    #[serde(default)]
+    password_history: Vec<PasswordHistoryItem>,
 }
 
 impl fmt::Debug for VaultEntry {
@@ -172,6 +211,7 @@ impl fmt::Debug for VaultEntry {
             .field("updated_at", &self.updated_at)
             .field("last_used_at", &self.last_used_at)
             .field("deleted_at", &self.deleted_at)
+            .field("password_history_len", &self.password_history.len())
             .finish()
     }
 }
@@ -211,6 +251,7 @@ impl VaultEntry {
             updated_at: now,
             last_used_at: None,
             deleted_at: None,
+            password_history: Vec::new(),
         })
     }
 
@@ -346,7 +387,16 @@ impl VaultEntry {
         self.updated_at = current_unix_timestamp();
     }
 
+    /// Returns the archived previous passwords for this entry (newest first).
+    #[must_use]
+    pub fn password_history(&self) -> &[PasswordHistoryItem] {
+        &self.password_history
+    }
+
     /// Updates mutable fields of the entry and refreshes `updated_at`.
+    ///
+    /// When a non-empty password changes, the previous password is automatically
+    /// archived in `password_history` (capped at [`MAX_PASSWORD_HISTORY`]).
     ///
     /// # Errors
     /// Returns [`VaultError::Validation`] if `title` is blank after trimming.
@@ -366,13 +416,27 @@ impl VaultEntry {
             ));
         }
 
+        let now = current_unix_timestamp();
+        if !self.password.is_empty() && self.password.expose() != password.expose() {
+            let previous = std::mem::replace(&mut self.password, password);
+            self.password_history.insert(
+                0,
+                PasswordHistoryItem {
+                    password: previous,
+                    changed_at: now,
+                },
+            );
+            self.password_history.truncate(MAX_PASSWORD_HISTORY);
+        } else {
+            self.password = password;
+        }
+
         self.title = title;
         username.into().trim().clone_into(&mut self.username);
-        self.password = password;
         self.url = normalize_optional(url);
         self.notes = notes.filter(|n| !n.is_empty());
         self.category = category;
-        self.updated_at = current_unix_timestamp();
+        self.updated_at = now;
         Ok(())
     }
 
@@ -704,6 +768,79 @@ mod tests {
         entry.restore_from_trash();
         assert_eq!(vault.active_len(), 2);
         assert_eq!(vault.trashed_len(), 0);
+
+        Ok(())
+    }
+
+    #[test]
+    fn password_history_records_changes_caps_at_limit_and_redacts_debug() -> VaultResult<()> {
+        let mut entry = VaultEntry::new(
+            "GitHub",
+            "dev@example.com",
+            SecretString::new("initial-secret-0"),
+            None,
+            None,
+            Category::Work,
+        )?;
+        assert_eq!(entry.password_history(), []);
+
+        // Editing title without changing password must not add history
+        entry.update(
+            "GitHub Work",
+            "dev@example.com",
+            SecretString::new("initial-secret-0"),
+            None,
+            None,
+            Category::Work,
+        )?;
+        assert_eq!(entry.password_history(), []);
+
+        // Rotate password 12 times -> history must cap at MAX_PASSWORD_HISTORY (10), newest first
+        for i in 1..=12_u32 {
+            entry.update(
+                "GitHub Work",
+                "dev@example.com",
+                SecretString::new(format!("rotated-secret-{i}")),
+                None,
+                None,
+                Category::Work,
+            )?;
+        }
+
+        assert_eq!(entry.password().expose(), "rotated-secret-12");
+        assert_eq!(entry.password_history().len(), MAX_PASSWORD_HISTORY);
+        assert_eq!(
+            entry
+                .password_history()
+                .first()
+                .map(|h| h.password().expose()),
+            Some("rotated-secret-11")
+        );
+        assert_eq!(
+            entry
+                .password_history()
+                .last()
+                .map(|h| h.password().expose()),
+            Some("rotated-secret-2")
+        );
+
+        // Debug output must never leak any historical password
+        let debug_str = format!("{entry:?}");
+        assert!(!debug_str.contains("rotated-secret-"));
+        assert!(!debug_str.contains("initial-secret-0"));
+        if let Some(first) = entry.password_history().first() {
+            let item_dbg = format!("{first:?}");
+            assert!(item_dbg.contains("[REDACTED]"));
+            assert!(!item_dbg.contains("rotated-secret-11"));
+        }
+
+        // Legacy JSON without `password_history` must still deserialize cleanly
+        let mut value = serde_json::to_value(&entry)?;
+        if let Some(obj) = value.as_object_mut() {
+            obj.remove("password_history");
+        }
+        let legacy: VaultEntry = serde_json::from_value(value)?;
+        assert_eq!(legacy.password_history(), []);
 
         Ok(())
     }
