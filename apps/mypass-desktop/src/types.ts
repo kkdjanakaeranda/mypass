@@ -48,6 +48,11 @@ export interface BootstrapState {
   trash_retention_days: number;
 }
 
+export interface PasswordHistoryDto {
+  password: string;
+  changed_at: number;
+}
+
 export interface EntryDto {
   id: string;
   title: string;
@@ -65,6 +70,7 @@ export interface EntryDto {
   last_used_at: number | null;
   deleted_at: number | null;
   days_remaining_in_trash: number | null;
+  password_history: PasswordHistoryDto[];
 }
 
 export interface AuditDto {

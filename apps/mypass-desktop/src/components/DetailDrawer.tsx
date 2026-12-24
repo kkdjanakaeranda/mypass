@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Edit3,
   ExternalLink,
   Eye,
   EyeOff,
+  History,
   Shield,
   Star,
   Trash2,
@@ -36,11 +39,15 @@ export function DetailDrawer({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [totp, setTotp] = useState<TotpDto | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [revealedHistoryIdx, setRevealedHistoryIdx] = useState<number | null>(null);
 
   useEffect(() => {
     setShowPw(false);
     setConfirmDelete(false);
     setTotp(null);
+    setShowHistory(false);
+    setRevealedHistoryIdx(null);
   }, [entry.id]);
 
   useEffect(() => {
@@ -349,6 +356,76 @@ export function DetailDrawer({
             <pre className="text-xs whitespace-pre-wrap font-sans leading-relaxed select-text">
               {entry.notes}
             </pre>
+          </div>
+        )}
+
+        {/* Collapsible Password History */}
+        {entry.password_history && entry.password_history.length > 0 && (
+          <div
+            className="rounded-xl border overflow-hidden"
+            style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+          >
+            <button
+              type="button"
+              onClick={() => setShowHistory((s) => !s)}
+              className="w-full px-3.5 py-2.5 flex items-center justify-between text-left cursor-pointer hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
+            >
+              <span
+                className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider"
+                style={{ color: "var(--muted)" }}
+              >
+                <History size={12} />
+                Password History ({entry.password_history.length})
+              </span>
+              {showHistory ? (
+                <ChevronUp size={14} style={{ color: "var(--muted)" }} />
+              ) : (
+                <ChevronDown size={14} style={{ color: "var(--muted)" }} />
+              )}
+            </button>
+
+            {showHistory && (
+              <div className="px-3.5 pb-3 space-y-2 border-t pt-2.5" style={{ borderColor: "var(--border)" }}>
+                {entry.password_history.map((item, idx) => {
+                  const revealed = revealedHistoryIdx === idx;
+                  const copyKey = `History-${idx}`;
+                  return (
+                    <div
+                      key={`${item.changed_at}-${idx}`}
+                      className="p-2.5 rounded-lg border flex items-center justify-between gap-2"
+                      style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono text-xs truncate select-text">
+                          {revealed ? item.password : "••••••••••••"}
+                        </div>
+                        <div className="text-[10px] mt-0.5" style={{ color: "var(--muted)" }}>
+                          Replaced {formatDateTime(item.changed_at)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setRevealedHistoryIdx(revealed ? null : idx)}
+                          className="p-1.5 rounded-lg btn-ghost cursor-pointer"
+                          title={revealed ? "Hide" : "Show"}
+                        >
+                          {revealed ? <EyeOff size={12} /> : <Eye size={12} />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => triggerCopy(copyKey, item.password, true)}
+                          className="px-2 py-1 rounded-lg text-[10px] font-semibold btn-ghost flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedField === copyKey ? <Check size={11} /> : <Copy size={11} />}
+                          {copiedField === copyKey ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

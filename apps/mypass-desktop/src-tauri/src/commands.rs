@@ -81,6 +81,15 @@ pub struct BootstrapState {
     pub trash_retention_days: u64,
 }
 
+/// Serializable archived password history entry exposed to the local `WebView`.
+#[derive(Debug, Serialize)]
+pub struct PasswordHistoryDto {
+    /// Previously used secret password.
+    pub password: String,
+    /// Unix timestamp (seconds) when this password was replaced.
+    pub changed_at: u64,
+}
+
 /// Serializable entry DTO exposed to the local Tauri `WebView`.
 #[derive(Debug, Serialize)]
 pub struct EntryDto {
@@ -116,6 +125,8 @@ pub struct EntryDto {
     pub deleted_at: Option<u64>,
     /// Days remaining before permanent purge, if in Recycle Bin.
     pub days_remaining_in_trash: Option<u64>,
+    /// Previously used passwords archived on password changes (newest first).
+    pub password_history: Vec<PasswordHistoryDto>,
 }
 
 /// Serializable security audit summary.
@@ -292,6 +303,14 @@ fn entry_to_dto(entry: &VaultEntry, now: u64) -> EntryDto {
         last_used_at: entry.last_used_at(),
         deleted_at: entry.deleted_at(),
         days_remaining_in_trash: entry.days_remaining_in_trash(now),
+        password_history: entry
+            .password_history()
+            .iter()
+            .map(|h| PasswordHistoryDto {
+                password: h.password().expose().to_owned(),
+                changed_at: h.changed_at(),
+            })
+            .collect(),
     }
 }
 
