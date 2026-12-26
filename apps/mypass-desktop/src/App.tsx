@@ -117,21 +117,32 @@ export default function App() {
       .catch((err) => notify(String(err), true));
   }, [notify]);
 
-  // Listen for "Lock Vault" triggered from the Windows System Tray menu
+  // Listen for "Lock Vault" and "quick-focus" (Ctrl+Shift+M / single-instance) from Tauri
   useEffect(() => {
-    let unlisten: (() => void) | null = null;
+    let unlistenLock: (() => void) | null = null;
+    let unlistenFocus: (() => void) | null = null;
     listen("vault-locked", () => {
       setSnapshot(null);
       setSelectedId(null);
+      setBreachResults(null);
       setIdleSeconds(0);
       api.getBootstrap().then(setBootstrap).catch(() => {});
     })
       .then((fn) => {
-        unlisten = fn;
+        unlistenLock = fn;
+      })
+      .catch(() => {});
+    listen("quick-focus", () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    })
+      .then((fn) => {
+        unlistenFocus = fn;
       })
       .catch(() => {});
     return () => {
-      if (unlisten) unlisten();
+      if (unlistenLock) unlistenLock();
+      if (unlistenFocus) unlistenFocus();
     };
   }, []);
 
