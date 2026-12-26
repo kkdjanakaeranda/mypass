@@ -12,7 +12,10 @@ use crate::crypto::{
 };
 use crate::csv_io::{is_duplicate_entry, parse_google_csv, CsvImportSummary};
 use crate::error::{VaultError, VaultResult};
-use crate::model::{current_unix_timestamp, Category, EntryId, SecretString, Vault, VaultEntry};
+use crate::model::{
+    current_unix_timestamp, CardDetails, Category, CustomField, EntryId, SecretString, Vault,
+    VaultEntry,
+};
 use crate::storage::VaultStorage;
 
 /// Parameter object for updating an existing [`VaultEntry`].
@@ -32,6 +35,10 @@ pub struct EntryUpdate {
     pub totp_secret: Option<SecretString>,
     /// Updated category.
     pub category: Category,
+    /// Updated optional payment card details.
+    pub card: Option<CardDetails>,
+    /// Updated custom key/value fields.
+    pub custom_fields: Vec<CustomField>,
 }
 
 /// Represents whether a vault session is currently locked or unlocked.
@@ -162,6 +169,8 @@ impl<S: VaultStorage> VaultSession<S> {
             update.category,
         )?;
         entry.set_totp_secret(update.totp_secret);
+        entry.set_card(update.card);
+        entry.set_custom_fields(update.custom_fields);
         self.persist()
     }
 
@@ -385,6 +394,8 @@ mod tests {
                 notes: None,
                 totp_secret: None,
                 category: Category::Work,
+                card: None,
+                custom_fields: Vec::new(),
             },
         )?;
         assert_eq!(

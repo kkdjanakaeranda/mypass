@@ -161,6 +161,136 @@ impl PasswordHistoryItem {
     }
 }
 
+/// Encrypted payment card metadata attached to a [`VaultEntry`] (e.g. `Category::Finance`).
+///
+/// Card number and CVV are stored as [`SecretString`], zeroized on drop,
+/// and redacted in [`fmt::Debug`].
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct CardDetails {
+    cardholder_name: String,
+    card_number: SecretString,
+    expiry: String,
+    cvv: SecretString,
+}
+
+impl fmt::Debug for CardDetails {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CardDetails")
+            .field("cardholder_name", &self.cardholder_name)
+            .field("card_number", &"[REDACTED]")
+            .field("expiry", &self.expiry)
+            .field("cvv", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl CardDetails {
+    /// Creates a [`CardDetails`] if at least one field is non-empty after trimming.
+    #[must_use]
+    pub fn new(
+        cardholder_name: impl Into<String>,
+        card_number: &SecretString,
+        expiry: impl Into<String>,
+        cvv: &SecretString,
+    ) -> Option<Self> {
+        let cardholder_name = cardholder_name.into().trim().to_owned();
+        let expiry = expiry.into().trim().to_owned();
+        if cardholder_name.is_empty()
+            && card_number.expose().trim().is_empty()
+            && expiry.is_empty()
+            && cvv.expose().trim().is_empty()
+        {
+            return None;
+        }
+        Some(Self {
+            cardholder_name,
+            card_number: SecretString::new(card_number.expose().trim()),
+            expiry,
+            cvv: SecretString::new(cvv.expose().trim()),
+        })
+    }
+
+    /// Returns the cardholder name.
+    #[must_use]
+    pub fn cardholder_name(&self) -> &str {
+        &self.cardholder_name
+    }
+
+    /// Returns a reference to the secret card number.
+    #[must_use]
+    pub const fn card_number(&self) -> &SecretString {
+        &self.card_number
+    }
+
+    /// Returns the card expiry string (e.g. `08/29`).
+    #[must_use]
+    pub fn expiry(&self) -> &str {
+        &self.expiry
+    }
+
+    /// Returns a reference to the secret card CVV/security code.
+    #[must_use]
+    pub const fn cvv(&self) -> &SecretString {
+        &self.cvv
+    }
+}
+
+/// Encrypted user-defined key/value field attached to a [`VaultEntry`].
+///
+/// The value is stored as a [`SecretString`], zeroized on drop, and redacted in [`fmt::Debug`].
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct CustomField {
+    label: String,
+    value: SecretString,
+    #[zeroize(skip)]
+    #[serde(default)]
+    concealed: bool,
+}
+
+impl fmt::Debug for CustomField {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CustomField")
+            .field("label", &self.label)
+            .field("value", &"[REDACTED]")
+            .field("concealed", &self.concealed)
+            .finish()
+    }
+}
+
+impl CustomField {
+    /// Creates a [`CustomField`] if `label` is non-empty after trimming.
+    #[must_use]
+    pub fn new(label: impl Into<String>, value: SecretString, concealed: bool) -> Option<Self> {
+        let label = label.into().trim().to_owned();
+        if label.is_empty() {
+            return None;
+        }
+        Some(Self {
+            label,
+            value,
+            concealed,
+        })
+    }
+
+    /// Returns the custom field label (e.g. `"Recovery Code"` or `"Bank PIN"`).
+    #[must_use]
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// Returns a reference to the secret custom field value.
+    #[must_use]
+    pub const fn value(&self) -> &SecretString {
+        &self.value
+    }
+
+    /// Returns `true` if the field should be masked by default in the UI.
+    #[must_use]
+    pub const fn is_concealed(&self) -> bool {
+        self.concealed
+    }
+}
+
 /// A single credential entry stored inside a [`Vault`].
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct VaultEntry {
@@ -190,6 +320,10 @@ pub struct VaultEntry {
     deleted_at: Option<u64>,
     #[serde(default)]
     password_history: Vec<PasswordHistoryItem>,
+    #[serde(default)]
+    card: Option<CardDetails>,
+    #[serde(default)]
+    custom_fields: Vec<CustomField>,
 }
 
 impl fmt::Debug for VaultEntry {
@@ -212,6 +346,8 @@ impl fmt::Debug for VaultEntry {
             .field("last_used_at", &self.last_used_at)
             .field("deleted_at", &self.deleted_at)
             .field("password_history_len", &self.password_history.len())
+            .field("has_card", &self.card.is_some())
+            .field("custom_fields_len", &self.custom_fields.len())
             .finish()
     }
 }
@@ -252,6 +388,8 @@ impl VaultEntry {
             last_used_at: None,
             deleted_at: None,
             password_history: Vec::new(),
+            card: None,
+            custom_fields: Vec::new(),
         })
     }
 
@@ -391,6 +529,30 @@ impl VaultEntry {
     #[must_use]
     pub fn password_history(&self) -> &[PasswordHistoryItem] {
         &self.password_history
+    }
+
+    /// Returns the optional encrypted payment card details attached to this entry.
+    #[must_use]
+    pub const fn card(&self) -> Option<&CardDetails> {
+        self.card.as_ref()
+    }
+
+    /// Sets or clears the encrypted payment card details for this entry.
+    pub fn set_card(&mut self, card: Option<CardDetails>) {
+        self.card = card;
+        self.updated_at = current_unix_timestamp();
+    }
+
+    /// Returns the custom key/value fields attached to this entry.
+    #[must_use]
+    pub fn custom_fields(&self) -> &[CustomField] {
+        &self.custom_fields
+    }
+
+    /// Replaces the custom key/value fields for this entry.
+    pub fn set_custom_fields(&mut self, fields: Vec<CustomField>) {
+        self.custom_fields = fields;
+        self.updated_at = current_unix_timestamp();
     }
 
     /// Updates mutable fields of the entry and refreshes `updated_at`.
@@ -841,6 +1003,57 @@ mod tests {
         }
         let legacy: VaultEntry = serde_json::from_value(value)?;
         assert_eq!(legacy.password_history(), []);
+
+        Ok(())
+    }
+
+    #[test]
+    fn card_details_and_custom_fields_redact_debug_and_roundtrip() -> VaultResult<()> {
+        // Blank card returns None
+        assert_eq!(
+            CardDetails::new("  ", &SecretString::new(""), " ", &SecretString::new("")),
+            None
+        );
+
+        let card = CardDetails::new(
+            "Alex Morgan",
+            &SecretString::new("4242 4242 4242 4242"),
+            "08/29",
+            &SecretString::new("987"),
+        )
+        .ok_or_else(|| VaultError::Validation("card expected".to_owned()))?;
+
+        let card_dbg = format!("{card:?}");
+        assert!(card_dbg.contains("Alex Morgan"));
+        assert!(!card_dbg.contains("4242"));
+        assert!(!card_dbg.contains("987"));
+
+        let field = CustomField::new("Recovery PIN", SecretString::new("739104"), true)
+            .ok_or_else(|| VaultError::Validation("field expected".to_owned()))?;
+        let field_dbg = format!("{field:?}");
+        assert!(field_dbg.contains("Recovery PIN"));
+        assert!(!field_dbg.contains("739104"));
+
+        let mut entry = VaultEntry::new(
+            "Visa Platinum",
+            "",
+            SecretString::new(""),
+            None,
+            None,
+            Category::Finance,
+        )?;
+        entry.set_card(Some(card));
+        entry.set_custom_fields(vec![field]);
+
+        let entry_dbg = format!("{entry:?}");
+        assert!(!entry_dbg.contains("4242"));
+        assert!(!entry_dbg.contains("739104"));
+
+        // JSON roundtrip & backwards compatibility
+        let json = serde_json::to_value(&entry)?;
+        let decoded: VaultEntry = serde_json::from_value(json)?;
+        assert_eq!(decoded.card().map(CardDetails::expiry), Some("08/29"));
+        assert_eq!(decoded.custom_fields().len(), 1);
 
         Ok(())
     }

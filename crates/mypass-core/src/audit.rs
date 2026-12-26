@@ -41,7 +41,7 @@ pub fn audit_vault(vault: &Vault) -> VaultHealthReport {
 
     for entry in entries {
         let pw = entry.password().expose();
-        if entry.category() == Category::Notes && pw.is_empty() {
+        if (entry.category() == Category::Notes || entry.card().is_some()) && pw.is_empty() {
             continue;
         }
         audited_credentials += 1;
