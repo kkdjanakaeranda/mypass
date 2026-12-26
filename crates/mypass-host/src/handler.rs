@@ -296,6 +296,9 @@ impl<S: VaultStorage> HostService<S> {
             let existing_notes = existing.and_then(|e| e.notes().cloned());
             let existing_totp = existing.and_then(|e| e.totp_secret().cloned());
             let existing_cat = existing.map_or(Category::Login, VaultEntry::category);
+            let existing_card = existing.and_then(|e| e.card().cloned());
+            let existing_custom_fields =
+                existing.map_or_else(Vec::new, |e| e.custom_fields().to_vec());
 
             session.update_entry(
                 id,
@@ -307,6 +310,8 @@ impl<S: VaultStorage> HostService<S> {
                     notes: existing_notes,
                     totp_secret: existing_totp,
                     category: existing_cat,
+                    card: existing_card,
+                    custom_fields: existing_custom_fields,
                 },
             )
         } else {
