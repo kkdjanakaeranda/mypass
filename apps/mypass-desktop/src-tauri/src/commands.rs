@@ -12,8 +12,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use arboard::Clipboard;
 use mypass_core::{
     audit_vault, current_totp, estimate_strength, export_google_csv, generate_password,
-    AtomicFileStorage, Category, EntryId, EntryUpdate, KdfParams, PasswordGeneratorConfig,
-    SecretString, VaultEntry, VaultSession, VaultStorage, TRASH_RETENTION_DAYS,
+    AtomicFileStorage, CardDetails, Category, CustomField, EntryId, EntryUpdate, KdfParams,
+    PasswordGeneratorConfig, SecretString, VaultEntry, VaultSession, VaultStorage,
+    TRASH_RETENTION_DAYS,
 };
 use rfd::FileDialog;
 use serde::{Deserialize, Serialize};
@@ -81,6 +82,31 @@ pub struct BootstrapState {
     pub trash_retention_days: u64,
 }
 
+/// Serializable payment card details exposed to the local `WebView`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CardDetailsDto {
+    /// Cardholder full name.
+    pub cardholder_name: String,
+    /// Card number string.
+    pub card_number: String,
+    /// Expiry date (e.g. `08/29`).
+    pub expiry: String,
+    /// Card security code (CVV/CVC).
+    pub cvv: String,
+}
+
+/// Serializable user-defined custom field exposed to the local `WebView`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CustomFieldDto {
+    /// Field label (e.g. `Recovery PIN`).
+    pub label: String,
+    /// Field value.
+    pub value: String,
+    /// Whether the value should be masked by default.
+    #[serde(default)]
+    pub concealed: bool,
+}
+
 /// Serializable archived password history entry exposed to the local `WebView`.
 #[derive(Debug, Serialize)]
 pub struct PasswordHistoryDto {
@@ -127,6 +153,10 @@ pub struct EntryDto {
     pub days_remaining_in_trash: Option<u64>,
     /// Previously used passwords archived on password changes (newest first).
     pub password_history: Vec<PasswordHistoryDto>,
+    /// Optional payment card details (typically for `Finance` entries).
+    pub card: Option<CardDetailsDto>,
+    /// User-defined encrypted custom key/value fields.
+    pub custom_fields: Vec<CustomFieldDto>,
 }
 
 /// Serializable security audit summary.
@@ -174,6 +204,12 @@ pub struct SaveEntryInput {
     pub totp_secret: Option<String>,
     /// Category name (`Login`, `Finance`, `Work`, `Personal`, `Notes`).
     pub category: String,
+    /// Optional payment card details.
+    #[serde(default)]
+    pub card: Option<CardDetailsDto>,
+    /// Custom key/value fields.
+    #[serde(default)]
+    pub custom_fields: Vec<CustomFieldDto>,
 }
 
 /// Live 6-digit TOTP response.
@@ -309,6 +345,21 @@ fn entry_to_dto(entry: &VaultEntry, now: u64) -> EntryDto {
             .map(|h| PasswordHistoryDto {
                 password: h.password().expose().to_owned(),
                 changed_at: h.changed_at(),
+            })
+            .collect(),
+        card: entry.card().map(|c| CardDetailsDto {
+            cardholder_name: c.cardholder_name().to_owned(),
+            card_number: c.card_number().expose().to_owned(),
+            expiry: c.expiry().to_owned(),
+            cvv: c.cvv().expose().to_owned(),
+        }),
+        custom_fields: entry
+            .custom_fields()
+            .iter()
+            .map(|f| CustomFieldDto {
+                label: f.label().to_owned(),
+                value: f.value().expose().to_owned(),
+                concealed: f.is_concealed(),
             })
             .collect(),
     }
@@ -556,6 +607,19 @@ pub fn save_entry(
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .map(SecretString::new);
+    let card = input.card.and_then(|c| {
+        CardDetails::new(
+            c.cardholder_name,
+            &SecretString::new(c.card_number),
+            c.expiry,
+            &SecretString::new(c.cvv),
+        )
+    });
+    let custom_fields: Vec<CustomField> = input
+        .custom_fields
+        .into_iter()
+        .filter_map(|f| CustomField::new(f.label, SecretString::new(f.value), f.concealed))
+        .collect();
 
     if let Some(id_str) = input.id {
         let id = parse_entry_id(&id_str)?;
@@ -570,6 +634,8 @@ pub fn save_entry(
                     notes,
                     totp_secret,
                     category,
+                    card,
+                    custom_fields,
                 },
             )
             .map_err(|e| e.to_string())?;
@@ -584,6 +650,8 @@ pub fn save_entry(
         )
         .map_err(|e| e.to_string())?;
         entry.set_totp_secret(totp_secret);
+        entry.set_card(card);
+        entry.set_custom_fields(custom_fields);
         session.add_entry(entry).map_err(|e| e.to_string())?;
     }
 

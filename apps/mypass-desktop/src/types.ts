@@ -48,6 +48,19 @@ export interface BootstrapState {
   trash_retention_days: number;
 }
 
+export interface CardDetailsDto {
+  cardholder_name: string;
+  card_number: string;
+  expiry: string;
+  cvv: string;
+}
+
+export interface CustomFieldDto {
+  label: string;
+  value: string;
+  concealed: boolean;
+}
+
 export interface PasswordHistoryDto {
   password: string;
   changed_at: number;
@@ -71,6 +84,8 @@ export interface EntryDto {
   deleted_at: number | null;
   days_remaining_in_trash: number | null;
   password_history: PasswordHistoryDto[];
+  card: CardDetailsDto | null;
+  custom_fields: CustomFieldDto[];
 }
 
 export interface AuditDto {
@@ -96,6 +111,8 @@ export interface SaveEntryInput {
   notes: string | null;
   totp_secret: string | null;
   category: string;
+  card?: CardDetailsDto | null;
+  custom_fields?: CustomFieldDto[];
 }
 
 export interface TotpDto {

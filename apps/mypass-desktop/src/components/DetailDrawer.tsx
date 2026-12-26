@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  CreditCard,
   Edit3,
   ExternalLink,
   Eye,
@@ -41,6 +42,9 @@ export function DetailDrawer({
   const [totp, setTotp] = useState<TotpDto | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [revealedHistoryIdx, setRevealedHistoryIdx] = useState<number | null>(null);
+  const [showCardNumber, setShowCardNumber] = useState(false);
+  const [showCvv, setShowCvv] = useState(false);
+  const [revealedCustomIdx, setRevealedCustomIdx] = useState<number | null>(null);
 
   useEffect(() => {
     setShowPw(false);
@@ -48,6 +52,9 @@ export function DetailDrawer({
     setTotp(null);
     setShowHistory(false);
     setRevealedHistoryIdx(null);
+    setShowCardNumber(false);
+    setShowCvv(false);
+    setRevealedCustomIdx(null);
   }, [entry.id]);
 
   useEffect(() => {
@@ -295,6 +302,152 @@ export function DetailDrawer({
                 }}
               />
             </div>
+          </div>
+        )}
+
+        {/* Payment Card Details */}
+        {entry.card && (
+          <div
+            className="p-3.5 rounded-xl border space-y-2.5"
+            style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+          >
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--accent)" }}>
+              <CreditCard size={12} /> Payment Card
+            </div>
+
+            {entry.card.cardholder_name && (
+              <div>
+                <div className="text-[10px] uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                  Cardholder
+                </div>
+                <div className="text-xs font-semibold mt-0.5 select-text">
+                  {entry.card.cardholder_name}
+                </div>
+              </div>
+            )}
+
+            {entry.card.card_number && (
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                    Card Number
+                  </div>
+                  <div className="font-mono text-sm font-semibold mt-0.5 select-text truncate">
+                    {showCardNumber
+                      ? entry.card.card_number
+                      : `•••• •••• •••• ${entry.card.card_number.replace(/\s+/g, "").slice(-4)}`}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowCardNumber((s) => !s)}
+                    className="p-1.5 rounded-lg btn-ghost cursor-pointer"
+                    title={showCardNumber ? "Hide" : "Show"}
+                  >
+                    {showCardNumber ? <EyeOff size={12} /> : <Eye size={12} />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerCopy("Card Number", entry.card?.card_number ?? "", true)}
+                    className="px-2 py-1 rounded-lg text-[10px] font-semibold btn-ghost flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedField === "Card Number" ? <Check size={11} /> : <Copy size={11} />}
+                    {copiedField === "Card Number" ? "Copied" : "Copy"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-3 pt-1 border-t" style={{ borderColor: "var(--border)" }}>
+              {entry.card.expiry && (
+                <div>
+                  <div className="text-[10px] uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                    Expiry
+                  </div>
+                  <div className="font-mono text-xs font-semibold mt-0.5 select-text">
+                    {entry.card.expiry}
+                  </div>
+                </div>
+              )}
+
+              {entry.card.cvv && (
+                <div className="flex items-center gap-2">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                      CVV
+                    </div>
+                    <div className="font-mono text-xs font-semibold mt-0.5 select-text">
+                      {showCvv ? entry.card.cvv : "•••"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCvv((s) => !s)}
+                    className="p-1.5 rounded-lg btn-ghost cursor-pointer"
+                    title={showCvv ? "Hide CVV" : "Show CVV"}
+                  >
+                    {showCvv ? <EyeOff size={12} /> : <Eye size={12} />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerCopy("CVV", entry.card?.cvv ?? "", true)}
+                    className="px-2 py-1 rounded-lg text-[10px] font-semibold btn-ghost flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedField === "CVV" ? <Check size={11} /> : <Copy size={11} />}
+                    Copy
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Custom Encrypted Fields */}
+        {entry.custom_fields && entry.custom_fields.length > 0 && (
+          <div className="space-y-2">
+            {entry.custom_fields.map((field, idx) => {
+              const hidden = field.concealed && revealedCustomIdx !== idx;
+              const copyKey = `Custom-${idx}`;
+              return (
+                <div
+                  key={`${field.label}-${idx}`}
+                  className="p-3 rounded-xl border flex items-center justify-between gap-2"
+                  style={{ background: "var(--surface-alt)", borderColor: "var(--border)" }}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                      {field.label}
+                    </div>
+                    <div className="font-mono text-xs font-medium truncate mt-0.5 select-text">
+                      {hidden ? "••••••••••" : field.value || "—"}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {field.concealed && (
+                      <button
+                        type="button"
+                        onClick={() => setRevealedCustomIdx(revealedCustomIdx === idx ? null : idx)}
+                        className="p-1.5 rounded-lg btn-ghost cursor-pointer"
+                        title={hidden ? "Show" : "Hide"}
+                      >
+                        {hidden ? <Eye size={12} /> : <EyeOff size={12} />}
+                      </button>
+                    )}
+                    {field.value && (
+                      <button
+                        type="button"
+                        onClick={() => triggerCopy(copyKey, field.value, field.concealed)}
+                        className="px-2 py-1 rounded-lg text-[10px] font-semibold btn-ghost flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedField === copyKey ? <Check size={11} /> : <Copy size={11} />}
+                        {copiedField === copyKey ? "Copied" : "Copy"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
 
